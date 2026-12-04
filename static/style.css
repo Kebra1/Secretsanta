@@ -1,0 +1,16 @@
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:linear-gradient(#1d4a3b,#0f2b23 55%,#07150f) fixed;color:#fff;font:15px/1.45 Inter,system-ui,sans-serif}
+main{position:relative;max-width:460px;margin:0 auto;padding:24px 20px 110px;display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:26px}h2{margin:12px 0 0;font-size:17px}p{margin:0}.sub{color:#b9d8cb;overflow-wrap:anywhere}
+.card{background:#ffffff17;border:1px solid #ffffff33;border-radius:20px;padding:14px 16px;backdrop-filter:blur(12px);overflow-wrap:anywhere}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center}.stats b{display:block;font-size:19px}
+button{min-height:50px;border:0;border-radius:25px;padding:0 20px;font:700 15px inherit;font-family:inherit;background:linear-gradient(#ffe9ac,#e2ad45);color:#173126;cursor:pointer}
+button.ghost{background:#ffffff1f;color:#fff;border:1px solid #ffffff44}button.small{min-height:44px;padding:0 14px}
+input,select{width:100%;min-height:48px;border-radius:14px;border:1px solid #ffffff44;background:#ffffff14;color:#fff;padding:0 14px;font:inherit}option{color:#000}
+label{display:flex;flex-direction:column;gap:4px;color:#b9d8cb}form{display:flex;flex-direction:column;gap:10px}a{color:#ffd877}
+.msg{max-width:80%;align-self:flex-start;background:#fff;color:#10271f;border-radius:18px;padding:10px 14px;overflow-wrap:anywhere}.msg.mine{align-self:flex-end;background:#ffd877}
+nav{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;width:min(420px,94%);display:flex;background:#143428ee;border:1px solid #ffffff33;border-radius:28px;padding:6px}
+nav[hidden]{display:none}nav button{flex:1;background:none;color:#b9d8cb;padding:0}nav button[aria-current]{color:#ffd877}
+.tree{display:block;margin:0 auto;width:min(300px,90%)}
+#snow{position:fixed;inset:0;pointer-events:none;background-image:radial-gradient(#fff9 1.5px,transparent 2px),radial-gradient(#fff6 1px,transparent 1.5px);background-size:130px 170px,90px 110px;animation:fall 18s linear infinite}
+@keyframes fall{to{background-position:0 680px,0 440px}}@media(prefers-reduced-motion:reduce){#snow{animation:none}}
