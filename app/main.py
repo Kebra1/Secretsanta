@@ -1,5 +1,6 @@
-import os, secrets
-from datetime import date
+import asyncio, os, secrets
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import httpx
 from fastapi import FastAPI, Depends, Header, HTTPException, BackgroundTasks
@@ -8,8 +9,26 @@ from pydantic import BaseModel, Field
 from .auth import verify_init_data
 from .db import connect
 from .draw import draw, DrawImpossible
+from .jobs import perform_draw, tick, today
+from .bot import poll, send
 
-app = FastAPI(title="Тайный Санта")
+@asynccontextmanager
+async def lifespan(_):
+    async def scheduler():
+        while True:
+            try:
+                await asyncio.to_thread(tick)
+            except Exception as e:
+                print("scheduler:", type(e).__name__)
+            await asyncio.sleep(60)
+    tasks = [asyncio.create_task(scheduler())]
+    if os.getenv("BOT_TOKEN"):
+        tasks.append(asyncio.create_task(poll()))
+    yield
+    for t in tasks:
+        t.cancel()
+
+app = FastAPI(title="Тайный Санта", lifespan=lifespan)
 
 def db():
     con = connect()
@@ -42,12 +61,6 @@ def notify(bg, con, user_ids, text):
         row = con.execute("SELECT tg_id FROM users WHERE id=?", (uid,)).fetchone()
         if row:
             bg.add_task(send, token, row["tg_id"], text)
-
-def send(token, chat_id, text):
-    try:
-        httpx.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": chat_id, "text": text}, timeout=10)
-    except httpx.HTTPError:
-        pass  # уведомление не должно ломать основной сценарий
 
 def group_for(con, gid, user):
     g = con.execute("SELECT g.* FROM groups g JOIN members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?", (gid, user["id"])).fetchone()
@@ -89,7 +102,7 @@ class MsgIn(BaseModel):
 @app.get("/api/me")
 def get_me(u=ME, con=DB):
     rows = con.execute("SELECT g.id,g.name,g.drawn FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?", (u["id"],))
-    return {"id": u["id"], "name": u["name"], "groups": [dict(r) for r in rows]}
+    return {"id": u["id"], "name": u["name"], "avatar": u["avatar"], "bot": os.getenv("BOT_USERNAME", ""), "groups": [dict(r) for r in rows]}
 
 @app.delete("/api/me")
 def delete_me(u=ME, con=DB):
@@ -152,6 +165,12 @@ def get_group(gid: int, u=ME, con=DB):
            "my_wishlist": wishlist(con, gid, u["id"]), "recipient": None, "received": bool(incoming and incoming["received"])}
     if mine:
         out["recipient"] = {"name": mine["name"], "bought": bool(mine["bought"]), "wishlist": wishlist(con, gid, mine["receiver"])}
+    votes = [r["user_id"] for r in con.execute("SELECT user_id FROM votes WHERE group_id=?", (gid,))]
+    out["reveal"] = {"open": bool(g["drawn"]) and str(today()) >= g["gift_date"], "votes": len(votes), "need": len(out["members"]) // 2 + 1,
+                     "voted": u["id"] in votes, "pairs": None}
+    if g["revealed"]:
+        q = "SELECT a.name giver, b.name receiver FROM pairs p JOIN users a ON a.id=p.giver JOIN users b ON b.id=p.receiver WHERE p.group_id=? ORDER BY a.name"
+        out["reveal"]["pairs"] = [dict(r) for r in con.execute(q, (gid,))]
     if out["is_owner"]:
         out["exclusions"] = [dict(r) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,))]
     return out
@@ -186,18 +205,12 @@ def exclude(gid: int, body: PairIn, u=ME, con=DB):
 @app.post("/api/groups/{gid}/draw")
 def run_draw(gid: int, bg: BackgroundTasks, u=ME, con=DB):
     owner_only(group_for(con, gid, u), u)
-    con.execute("BEGIN IMMEDIATE")
-    if con.execute("SELECT drawn FROM groups WHERE id=?", (gid,)).fetchone()["drawn"]:
-        raise HTTPException(409, "Жеребьёвка уже проведена")
-    ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))]
-    ex = [(r["a"], r["b"]) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,))]
     try:
-        result = draw(ids, ex)
+        ids = perform_draw(con, gid)
     except DrawImpossible as e:
         raise HTTPException(422, str(e))
-    for giver, receiver in result.items():
-        con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, giver, receiver))
-    con.execute("UPDATE groups SET drawn=1 WHERE id=?", (gid,))
+    if ids is None:
+        raise HTTPException(409, "Жеребьёвка уже проведена")
     notify(bg, con, ids, "🎄 Жеребьёвка прошла! Откройте приложение и узнайте, кому дарите подарок.")
     return {"ok": True}
 
@@ -236,6 +249,34 @@ def bought(gid: int, u=ME, con=DB):
 def received(gid: int, u=ME, con=DB):
     p = pair_for(con, gid, u, "santa")
     con.execute("UPDATE pairs SET received=1 WHERE id=?", (p["id"],))
+    return {"ok": True}
+
+class ProfileIn(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    avatar: str | None = Field(None, max_length=60000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
+
+@app.put("/api/me")
+def edit_me(body: ProfileIn, u=ME, con=DB):
+    con.execute("UPDATE users SET name=?, avatar=COALESCE(?,avatar) WHERE id=?", (body.name, body.avatar, u["id"]))
+    return {"ok": True}
+
+@app.delete("/api/groups/{gid}/exclusions/{a}/{b}")
+def unexclude(gid: int, a: int, b: int, u=ME, con=DB):
+    owner_only(group_for(con, gid, u), u)
+    con.execute("DELETE FROM exclusions WHERE group_id=? AND a=? AND b=?", (gid, a, b))
+    return {"ok": True}
+
+@app.post("/api/groups/{gid}/reveal")
+def vote_reveal(gid: int, bg: BackgroundTasks, u=ME, con=DB):
+    g = group_for(con, gid, u)
+    if not g["drawn"] or str(today()) < g["gift_date"]:
+        raise HTTPException(409, "Раскрыть пары можно только в день вручения")
+    con.execute("INSERT OR IGNORE INTO votes VALUES(?,?)", (gid, u["id"]))
+    ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))]
+    count = con.execute("SELECT COUNT(*) c FROM votes WHERE group_id=?", (gid,)).fetchone()["c"]
+    if count > len(ids) // 2 and not g["revealed"]:
+        con.execute("UPDATE groups SET revealed=1 WHERE id=?", (gid,))
+        notify(bg, con, ids, "🎁 Секреты раскрыты! Посмотрите, кто кому дарил.")
     return {"ok": True}
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))

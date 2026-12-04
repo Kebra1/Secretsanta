@@ -60,3 +60,27 @@ def test_delete_after_draw(api, who):
     other = 2
     v = api(other, "GET", f"/groups/{gid}").json()
     assert v["progress"]["total"] == 4 and v["recipient"]
+
+def test_auto_draw_and_reveal(api):
+    from app.jobs import tick
+    from datetime import date
+    g = api(1, "POST", "/groups", json={"name": "A", "budget": 1, "draw_date": "2020-01-01", "gift_date": "2020-01-02"}).json()
+    for u in (2, 3):
+        api(u, "POST", f"/join/{g['code']}")
+    tick(date(2020, 1, 1))
+    path = f"/groups/{g['id']}"
+    assert api(2, "GET", path).json()["recipient"]
+    assert api(1, "GET", path).json()["reveal"]["pairs"] is None
+    api(1, "POST", path + "/reveal")
+    assert api(1, "GET", path).json()["reveal"]["pairs"] is None  # одного голоса мало
+    api(2, "POST", path + "/reveal")
+    assert len(api(3, "GET", path).json()["reveal"]["pairs"]) == 3
+
+def test_reveal_too_early_and_profile(api):
+    gid = make(api, 3)
+    api(1, "POST", f"/groups/{gid}/draw")
+    far = api(1, "POST", f"/groups/{gid}/reveal")
+    assert far.status_code == 409
+    assert api(1, "PUT", "/me", json={"name": "Новое"}).status_code == 200
+    assert api(1, "GET", "/me").json()["name"] == "Новое"
+    assert api(1, "PUT", "/me", json={"name": "x", "avatar": "javascript:alert(1)"}).status_code == 422

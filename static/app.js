@@ -1,7 +1,8 @@
 const tg = window.Telegram?.WebApp; tg?.ready(); tg?.expand();
+try { tg?.requestWriteAccess?.() } catch {}  // чтобы бот мог присылать уведомления
 const dev = new URLSearchParams(location.search).get('dev');
 const view = document.getElementById('view'), nav = document.getElementById('nav');
-let gid = null, g = null, tab = 'tree', timer = null;
+let bot = '', gid = null, g = null, tab = 'tree', timer = null;
 
 async function api(path, method = 'GET', body) {
   const headers = {'Content-Type': 'application/json', 'X-Init-Data': tg?.initData || ''};
@@ -19,7 +20,11 @@ function el(tag, attrs = {}, ...kids) {
 }
 const run = fn => async e => { e?.preventDefault(); try { await fn(e) } catch (x) { alert(x.message) } };
 const btn = (text, fn, cls = '') => el('button', {type: 'button', class: cls, onclick: run(fn)}, text);
-const card = (...k) => el('div', {class: 'card'}, k);
+const card = (...k) => el('div', {class: 'card'}, k.flat());
+const avatar = m => m.avatar ? el('img', {class: 'avatar', src: m.avatar, alt: ''}) : el('span', {class: 'avatar', 'aria-hidden': 'true'}, m.name[0]);
+const shrink = file => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = el('canvas', {width: 128, height: 128}), s = Math.min(i.width, i.height);
+  c.getContext('2d').drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, 128, 128); URL.revokeObjectURL(i.src); ok(c.toDataURL('image/jpeg', .8)) };
+  i.onerror = () => no(new Error('Не удалось открыть фото')); i.src = URL.createObjectURL(file) });
 const field = (label, name, type = 'text', req = true) => el('label', {}, label, el('input', {name, type, ...(req ? {required: ''} : {})}));
 const form = (fields, submit, fn) => el('form', {onsubmit: run(e => fn(Object.fromEntries(new FormData(e.target))))}, fields, el('button', {}, submit));
 
@@ -29,7 +34,7 @@ function tree(lit, total) {
   const n = Math.min(total || 6, 6), on = total ? Math.round(lit / total * n) : 0;
   const s = document.createElement('div');
   s.innerHTML = `<svg class="tree" viewBox="0 0 320 400" role="img" aria-label="Куплено подарков: ${+lit} из ${+total}">
-  <defs><linearGradient id="gl" x2="1" y2="1"><stop stop-color="#e6fff4" stop-opacity=".8"/><stop offset=".35" stop-color="#7fd8b4" stop-opacity=".4"/><stop offset="1" stop-color="#bdf5dd" stop-opacity=".55"/></linearGradient>
+  <defs><linearGradient id="gl" x2="1" y2="1"><stop stop-color="#7fd3ab"/><stop offset=".45" stop-color="#1f7a55"/><stop offset="1" stop-color="#0e4a34"/></linearGradient>
   <radialGradient id="w"><stop stop-color="#ffd877"/><stop offset="1" stop-color="#ffd877" stop-opacity="0"/></radialGradient></defs>
   ${tiers.map(([t,b,w]) => `<path d="M160 ${t-24}Q${160+w*.3} ${b-50} ${160+w} ${b}Q${160+w*.5} ${b+22} 160 ${b}Q${160-w*.5} ${b+30} ${160-w} ${b+6}Q${160-w*.35} ${b-45} 160 ${t-24}Z" fill="url(#gl)" stroke="#d9fff0" stroke-opacity=".7"/>`).join('')}
   <path d="M160 18l8 17 19 3-14 13 4 19-17-10-17 10 4-19-14-13 19-3z" fill="#ffd877"/><rect x="146" y="372" width="28" height="22" rx="6" fill="url(#gl)"/>
@@ -42,13 +47,25 @@ function wishes(w, mine) {
     mine && btn('Удалить', async () => { await api('/wishes/' + i.id, 'DELETE'); await load() }, 'ghost small'))));
   return items.length ? items : [card('Пока пусто')];
 }
+const day = d => new Date(d + 'T12:00').toLocaleDateString('ru', {day: 'numeric', month: 'long'});
+async function invite() {
+  if (!bot) bot = (await api('/me')).bot;
+  const link = bot ? `https://t.me/${bot}?start=${g.code}` : `${location.origin}/?join=${g.code}`;
+  if (tg?.initData) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent('Вступай в Тайного Санту: ' + g.name)}`);
+  else { await navigator.clipboard.writeText(link); alert('Ссылка скопирована') }
+}
 async function home() {
   gid = null; nav.hidden = true; const me = await api('/me');
-  view.replaceChildren(el('h1', {}, 'Тайный Санта'), el('p', {class: 'sub'}, `Привет, ${me.name}!`), tree(0, 0),
+  bot = me.bot;
+  const profile = form([field('Ваше имя', 'name'), el('label', {}, 'Аватар', el('input', {name: 'photo', type: 'file', accept: 'image/*'}))], 'Сохранить профиль', async d => {
+    await api('/me', 'PUT', {name: d.name.trim(), avatar: d.photo?.size ? await shrink(d.photo) : null}); await home() });
+  profile.elements.name.value = me.name;
+  view.replaceChildren(el('div', {class: 'left'}, avatar(me), el('h1', {}, 'Тайный Санта')), el('p', {class: 'sub'}, `Привет, ${me.name}!`), tree(0, 0),
     ...me.groups.map(x => btn(x.name, () => open(x.id), 'ghost')),
     el('h2', {}, 'Вступить по коду'), form([field('Код приглашения', 'code')], 'Вступить', async d => open((await api('/join/' + encodeURIComponent(d.code.trim()), 'POST')).id)),
     el('h2', {}, 'Новая группа'), form([field('Название', 'name'), field('Бюджет, ₸', 'budget', 'number'), field('Дата жеребьёвки', 'draw_date', 'date'), field('Дата вручения', 'gift_date', 'date')],
       'Создать группу', async d => open((await api('/groups', 'POST', {...d, budget: +d.budget})).id)),
+    el('h2', {}, 'Профиль'), profile,
     btn('Удалить аккаунт', async () => { if (confirm('Удалить аккаунт и все данные?')) { await api('/me', 'DELETE'); location.reload() } }, 'ghost'));
 }
 async function open(id) { gid = id; tab = 'tree'; await load() }
@@ -57,17 +74,23 @@ async function render() {
   clearInterval(timer); nav.hidden = false;
   nav.replaceChildren(...[['tree','Ёлка'],['wish','Письмо'],['gift','Подарок'],['chat','Санта']].map(([k, t]) => {
     const b = btn(t, async () => { tab = k; await load() }); if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
-  const out = [btn('← Мои группы', home, 'ghost small'), el('h1', {}, g.name), el('p', {class: 'sub'}, `Бюджет ${g.budget} ₸ · вручение ${g.gift_date}`)];
+  const out = [btn('← Мои группы', home, 'ghost small'), el('h1', {}, g.name), el('p', {class: 'sub'}, `Бюджет ${g.budget.toLocaleString('ru')} ₸ · вручение ${day(g.gift_date)}`)];
   const p = g.progress;
   if (tab === 'tree') {
     out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`], ['Людей', g.members.length]].map(([a, b]) => card(a, el('b', {}, String(b))))),
-      card('Код приглашения: ', el('b', {}, g.code)), el('h2', {}, 'Участники'), card(g.members.map(m => m.name).join(', ')));
+      card(el('div', {class: 'row'}, el('div', {}, 'Код приглашения', el('p', {}, el('b', {}, g.code))), btn('Пригласить', invite, 'small'))),
+      el('h2', {}, 'Участники'), card(g.members.map(m => el('div', {class: 'left', style: 'padding:4px 0'}, avatar(m), m.name))));
+    if (!g.drawn) out.push(card(`Жеребьёвка пройдёт автоматически ${day(g.draw_date)}`, g.draw_error && el('p', {}, g.draw_error)));
+    const rv = g.reveal;
+    if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, `🎅 ${x.giver}  →  🎁 ${x.receiver}`)));
+    else if (rv.open) out.push(card(`Раскрыть, кто кому дарил? Голосов: ${rv.votes} из ${rv.need}`),
+      rv.voted ? card('✓ Ваш голос учтён') : btn('Голосую за раскрытие', async () => { await api(`/groups/${gid}/reveal`, 'POST'); await load() }, 'primary'));
     if (g.is_owner && !g.drawn) {
       const pick = name => el('label', {}, 'Участник', el('select', {name}, g.members.map(m => el('option', {value: m.id}, m.name))));
       const nm = id => g.members.find(m => m.id === id)?.name;
-      out.push(el('h2', {}, 'Исключения'), ...g.exclusions.map(x => card(`${nm(x.a)} и ${nm(x.b)} не дарят друг другу`)),
+      out.push(el('h2', {}, 'Исключения'), ...g.exclusions.map(x => card(el('div', {class: 'row'}, `${nm(x.a)} и ${nm(x.b)} не дарят друг другу`, btn('Убрать', async () => { await api(`/groups/${gid}/exclusions/${x.a}/${x.b}`, 'DELETE'); await load() }, 'ghost small')))),
         form([pick('a'), pick('b')], 'Добавить исключение', async d => { await api(`/groups/${gid}/exclusions`, 'POST', {a: +d.a, b: +d.b}); await load() }),
-        btn('Запустить жеребьёвку', async () => { await api(`/groups/${gid}/draw`, 'POST'); tab = 'gift'; await load() }));
+        btn('Запустить жеребьёвку', async () => { await api(`/groups/${gid}/draw`, 'POST'); tab = 'gift'; await load() }, 'primary'));
     }
   } else if (tab === 'wish') {
     const w = g.my_wishlist;
@@ -97,6 +120,6 @@ async function chat(side) {
   timer = setInterval(() => refresh().catch(() => {}), 4000);
 }
 (async () => {
-  try { const code = tg?.initDataUnsafe?.start_param; code ? await open((await api('/join/' + encodeURIComponent(code), 'POST')).id) : await home() }
+  try { const code = tg?.initDataUnsafe?.start_param || new URLSearchParams(location.search).get('join'); code ? await open((await api('/join/' + encodeURIComponent(code), 'POST')).id) : await home() }
   catch (x) { view.replaceChildren(el('h1', {}, 'Тайный Санта'), card(x.message)) }
 })();

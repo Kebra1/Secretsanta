@@ -1,0 +1,56 @@
+"""Работа по расписанию: автожеребьёвка в назначенную дату и напоминания о вручении."""
+import os
+from datetime import date, datetime, timedelta, timezone
+from .bot import send
+from .db import connect
+from .draw import draw, DrawImpossible
+
+def today() -> date:
+    return datetime.now(timezone(timedelta(hours=5))).date()  # Казахстан, UTC+5
+
+def perform_draw(con, gid):
+    """Возвращает id участников или None, если жеребьёвка уже была."""
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")
+    if con.execute("SELECT drawn FROM groups WHERE id=?", (gid,)).fetchone()["drawn"]:
+        return None
+    ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))]
+    ex = [(r["a"], r["b"]) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,))]
+    for giver, receiver in draw(ids, ex).items():
+        con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, giver, receiver))
+    con.execute("UPDATE groups SET drawn=1, draw_error=NULL WHERE id=?", (gid,))
+    return ids
+
+def _notify(con, ids, text):
+    token = os.getenv("BOT_TOKEN")
+    for uid in ids if token else []:
+        row = con.execute("SELECT tg_id FROM users WHERE id=?", (uid,)).fetchone()
+        if row:
+            send(token, row["tg_id"], text)
+
+def tick(now: date | None = None):
+    now = now or today()
+    con = connect()
+    try:
+        due = con.execute("SELECT id,owner_id,draw_error FROM groups WHERE drawn=0 AND draw_date<=?", (str(now),)).fetchall()
+        for g in due:
+            try:
+                ids = perform_draw(con, g["id"])
+                con.commit()
+                _notify(con, ids or [], "🎄 Жеребьёвка прошла! Откройте приложение и узнайте, кому дарите.")
+            except DrawImpossible as e:
+                con.rollback()
+                con.execute("UPDATE groups SET draw_error=? WHERE id=?", (str(e), g["id"]))
+                con.commit()
+                if g["draw_error"] != str(e):
+                    _notify(con, [g["owner_id"]], f"Автожеребьёвка не прошла: {e}")
+        for g in con.execute("SELECT id,name,gift_date FROM groups WHERE drawn=1").fetchall():
+            days = (date.fromisoformat(g["gift_date"]) - now).days
+            if days in (0, 1, 3) and con.execute("INSERT OR IGNORE INTO reminders VALUES(?,?)", (g["id"], days)).rowcount:
+                con.commit()
+                ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (g["id"],))]
+                when = {0: "сегодня", 1: "завтра", 3: "через 3 дня"}[days]
+                _notify(con, ids, f"⏰ «{g['name']}»: вручение подарков {when}!")
+        con.commit()
+    finally:
+        con.close()
