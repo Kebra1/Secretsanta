@@ -76,7 +76,7 @@ async function home() {
       el('div', {class: 'row'}, el('h1', {}, 'Мои группы'), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
       groups.length ? groups.map(x => el('button', {type: 'button', class: 'card group', onclick: run(() => openGroup(x.id))},
         el('div', {class: 'row'}, el('b', {}, x.name), badge(STATUS[x.status], x.status)), el('span', {class: 'sub'}, `${budget(x)} · участников: ${x.participants}`)))
-        : [tree(0, 0), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
+        : [santa(), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
           el('ol', {class: 'how'}, ['Создайте группу или откройте ссылку-приглашение от друга', 'Напишите письмо Санте: что хотите получить',
             'После жеребьёвки узнаете, кому дарите. Имена остаются в секрете'].map(t => el('li', {}, t))))],
       btn('➕ Создать группу', createScreen, 'primary'));
@@ -155,7 +155,7 @@ async function preview(token) {
     const p = await api('/invitations/' + encodeURIComponent(token));
     if (p.already_member) return openGroup(p.group_id);
     const x = p.group;
-    screen(home, el('h1', {}, 'Вас пригласили!'), card(el('h2', {}, x.name), el('p', {}, 'Бюджет: ' + budget(x)), el('p', {}, 'Жеребьёвка: ' + day(x.draw_date)),
+    screen(home, santa(), el('h1', {}, 'Вас пригласили!'), card(el('h2', {}, x.name), el('p', {}, 'Бюджет: ' + budget(x)), el('p', {}, 'Жеребьёвка: ' + day(x.draw_date)),
       el('p', {}, 'Вручение: ' + day(x.exchange_date)), el('p', {}, 'Участников: ' + x.participants)),
       el('p', {class: 'on-red'}, 'После вступления напишите письмо Санте. Кто кому дарит, решит жеребьёвка.'),
       btn('Вступить в группу', async () => openGroup((await api(`/invitations/${encodeURIComponent(token)}/join`, 'POST')).group_id), 'primary'),
@@ -164,19 +164,17 @@ async function preview(token) {
 }
 
 // ---------- группа ----------
-function tree(lit, total) {
-  const tiers = [[262,360,128],[196,292,102],[132,222,76],[74,152,50]];
-  const spots = [[100,330],[205,300],[128,255],[188,205],[132,160],[165,112]];
+function tree(lit, total) {  // картинку можно заменить в img/tree.png; огоньки рисуются поверх
+  const spots = [[170,610],[385,590],[262,480],[340,368],[232,298],[292,196]];
   const n = Math.min(total || 6, 6), on = total ? Math.round(lit / total * n) : 0;
   const s = document.createElement('div');
-  s.innerHTML = `<svg class="tree" viewBox="0 0 320 400" role="img" aria-label="Куплено подарков: ${+lit} из ${+total}">
-  <defs><linearGradient id="gl" x2="1" y2="1"><stop stop-color="#7fd3ab"/><stop offset=".45" stop-color="#1f7a55"/><stop offset="1" stop-color="#0e4a34"/></linearGradient>
-  <radialGradient id="w"><stop stop-color="#ffd877"/><stop offset="1" stop-color="#ffd877" stop-opacity="0"/></radialGradient></defs>
-  ${tiers.map(([t,b,w]) => `<path d="M160 ${t-24}Q${160+w*.3} ${b-50} ${160+w} ${b}Q${160+w*.5} ${b+22} 160 ${b}Q${160-w*.5} ${b+30} ${160-w} ${b+6}Q${160-w*.35} ${b-45} 160 ${t-24}Z" fill="url(#gl)" stroke="#d9fff0" stroke-opacity=".7"/>`).join('')}
-  <path d="M160 18l8 17 19 3-14 13 4 19-17-10-17 10 4-19-14-13 19-3z" fill="#ffd877"/><rect x="146" y="372" width="28" height="22" rx="6" fill="url(#gl)"/>
-  ${spots.slice(0,n).map(([x,y],i) => i < on ? `<circle cx="${x}" cy="${y}" r="24" fill="url(#w)"/><circle cx="${x}" cy="${y}" r="8" fill="#fff3cc"/>` : `<circle cx="${x}" cy="${y}" r="8" fill="#fff3" stroke="#fffa"/>`).join('')}</svg>`;
+  s.innerHTML = `<svg class="tree" viewBox="0 0 560 845" role="img" aria-label="Куплено подарков: ${+lit} из ${+total}">
+  <defs><radialGradient id="w"><stop stop-color="#ffd877"/><stop offset="1" stop-color="#ffd877" stop-opacity="0"/></radialGradient></defs>
+  <image href="img/tree.png" width="560" height="845"/>
+  ${spots.slice(0,n).map(([x,y],i) => i < on ? `<circle cx="${x}" cy="${y}" r="46" fill="url(#w)"/><circle cx="${x}" cy="${y}" r="17" fill="#fff3cc" stroke="#ffd877" stroke-width="4"/>` : `<circle cx="${x}" cy="${y}" r="15" fill="#fff4" stroke="#fffc" stroke-width="3"/>`).join('')}</svg>`;
   return s;
 }
+const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qypyia Santa', width: 240, height: 240});
 function assistant(mode) {
   const out = el('div', {class: 'answer', 'aria-live': 'polite'});
   const text = el('input', {maxlength: 300, placeholder: mode === 'gift' ? 'Что ещё знаете о человеке?' : 'Например: люблю кофе, книги и футбол'});
@@ -189,12 +187,12 @@ function assistant(mode) {
 }
 async function openGroup(id) { gid = id; tab = 'tree'; chatSide = 'santa'; loading(); await load(); window.scrollTo(0, 0) }
 async function load() { await guard(async () => { g = await api('/groups/' + gid); await render() }, load) }
-const TABS = [['tree', '🎄', 'Главная'], ['people', '👥', 'Группа'], ['wish', '✉️', 'Хочу'], ['gift', '🎁', 'Дарю'], ['chat', '💬', 'Чаты']];
+const TABS = [['tree', 'home', 'Главная'], ['people', 'people', 'Группа'], ['wish', 'wish', 'Хочу'], ['gift', 'gift', 'Дарю'], ['chat', 'chat', 'Чаты']];
 async function render() {
   const cancelled = g.status === 'CANCELLED';
   nav.hidden = cancelled; if (cancelled && tab !== 'wish') tab = 'tree';
   nav.replaceChildren(...TABS.map(([k, icon, label]) => {
-    const b = el('button', {type: 'button', onclick: run(() => go(k))}, el('span', {class: 'icon', 'aria-hidden': 'true'}, icon), el('span', {}, label));
+    const b = el('button', {type: 'button', onclick: run(() => go(k))}, el('span', {class: 'icon ic-' + icon, 'aria-hidden': 'true'}), el('span', {}, label));
     if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
   if (tab === 'wish') return myWishlist();
   if (tab === 'chat') return chat(chatSide);
