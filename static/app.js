@@ -1,5 +1,5 @@
 const view = document.getElementById('view'), nav = document.getElementById('nav');
-let gid = null, g = null, tab = 'tree', timer = null, back = null;
+let gid = null, g = null, tab = 'tree', chatSide = 'santa', timer = null, back = null, title = '';
 
 // весь пользовательский текст идёт через textContent, без innerHTML
 function el(tag, attrs = {}, ...kids) {
@@ -53,8 +53,15 @@ function setBack(fn) {
 tg?.BackButton?.onClick(run(async () => back?.()));
 function screen(onBack, ...nodes) {
   clearInterval(timer); setBack(onBack);
-  view.replaceChildren(...[onBack && !tg?.initData && btn('← Назад', onBack, 'ghost small'), ...nodes].flat().filter(Boolean));
+  view.replaceChildren(...[onBack && !tg?.initData && btn(onBack === home ? '← Мои группы' : '← Назад', onBack, 'ghost small back'), ...nodes].flat().filter(Boolean));
+  const next = view.querySelector('h1')?.textContent || '';
+  if (next !== title) { title = next; window.scrollTo(0, 0) }  // новый экран всегда сверху
 }
+const info = (heading, text, ...actions) => card(el('h2', {}, heading), el('p', {class: 'sub'}, text), actions);
+const daysLeft = d => Math.round((new Date(d) - new Date(todayISO())) / 86400e3);
+const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c;
+const countdown = d => { const n = daysLeft(d); return n > 0 ? `До вручения ${n} ${plural(n, 'день', 'дня', 'дней')}` : n === 0 ? 'Вручение сегодня!' : 'День вручения прошёл' };
+async function go(next, side) { tab = next; if (side) chatSide = side; await load(); window.scrollTo(0, 0) }
 const loading = (text = 'Загружаем…') => view.replaceChildren(el('div', {class: 'loader', role: 'status'}, el('div', {class: 'spin'}), text));
 function problem(title, text, retry) { nav.hidden = true; screen(null, el('h1', {}, title), card(text), retry && btn('Попробовать ещё раз', retry, 'primary')) }
 window.onAuthLost = () => problem('Тайный Санта', auth.error);
@@ -66,11 +73,13 @@ async function home() {
   await guard(async () => {
     const groups = await api('/groups'), u = auth.user;
     screen(null,
-      el('div', {class: 'row'}, el('h1', {}, 'Ваши Тайные Санты'), el('button', {type: 'button', class: 'plain', 'aria-label': 'Профиль', onclick: run(profile)}, avatar(u))),
+      el('div', {class: 'row'}, el('h1', {}, 'Мои группы'), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
       groups.length ? groups.map(x => el('button', {type: 'button', class: 'card group', onclick: run(() => openGroup(x.id))},
         el('div', {class: 'row'}, el('b', {}, x.name), badge(STATUS[x.status], x.status)), el('span', {class: 'sub'}, `${budget(x)} · участников: ${x.participants}`)))
-        : [tree(0, 0), card('Вы ещё не состоите ни в одной группе Тайного Санты.')],
-      btn('Новая группа', createScreen, 'primary'));
+        : [tree(0, 0), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
+          el('ol', {class: 'how'}, ['Создайте группу или откройте ссылку-приглашение от друга', 'Напишите письмо Санте: что хотите получить',
+            'После жеребьёвки узнаете, кому дарите. Имена остаются в секрете'].map(t => el('li', {}, t))))],
+      btn('➕ Создать группу', createScreen, 'primary'));
   }, home);
 }
 async function profile() {
@@ -85,7 +94,10 @@ function groupFields(x = {}, locked = false) {
   const lock = locked ? {disabled: ''} : {};
   const money = (label, name) => field(label, name, {type: 'number', value: x[name] || '', min: '0.01', step: '0.01', inputmode: 'decimal', ...lock});
   const cur = select('Валюта', 'currency', [['KZT', 'KZT ₸'], ['USD', 'USD $'], ['EUR', 'EUR €']], x.currency || 'KZT'); if (locked) cur.querySelector('select').disabled = true;
-  return [field('Название группы', 'name', {value: x.name || '', maxlength: 100}), money('Бюджет от', 'budget_min'), money('Бюджет до', 'budget_max'), cur,
+  const from = money('Бюджет от', 'budget_min'), to = money('Бюджет до', 'budget_max');
+  const quick = !locked && el('div', {class: 'date-chips'}, [[1000, 3000], [3000, 5000], [5000, 10000], [10000, 20000]].map(([a, b]) =>
+    el('button', {type: 'button', class: 'date-chip', onclick: () => { from.querySelector('input').value = a; to.querySelector('input').value = b; cur.querySelector('select').value = 'KZT' }}, `${num(a)}–${num(b)} ₸`)));
+  return [field('Название группы', 'name', {value: x.name || '', maxlength: 100, placeholder: 'Например: Наша группа, Офис, Семья'}), quick || '', el('div', {class: 'pair'}, from, to), cur,
     ...groupDates(x, locked)];
 }
 function checkGroup(d, draw) {
@@ -145,6 +157,7 @@ async function preview(token) {
     const x = p.group;
     screen(home, el('h1', {}, 'Вас пригласили!'), card(el('h2', {}, x.name), el('p', {}, 'Бюджет: ' + budget(x)), el('p', {}, 'Жеребьёвка: ' + day(x.draw_date)),
       el('p', {}, 'Вручение: ' + day(x.exchange_date)), el('p', {}, 'Участников: ' + x.participants)),
+      el('p', {class: 'on-red'}, 'После вступления напишите письмо Санте. Кто кому дарит, решит жеребьёвка.'),
       btn('Вступить в группу', async () => openGroup((await api(`/invitations/${encodeURIComponent(token)}/join`, 'POST')).group_id), 'primary'),
       btn('Не сейчас', home, 'ghost'));
   }, () => preview(token));
@@ -174,66 +187,101 @@ function assistant(mode) {
       try { out.textContent = (await api(`/groups/${id}/ai`, 'POST', {mode, text: text.value})).answer } catch (e) { out.textContent = ''; throw e }
     }), out);
 }
-async function openGroup(id) { gid = id; tab = 'tree'; loading(); await load() }
+async function openGroup(id) { gid = id; tab = 'tree'; chatSide = 'santa'; loading(); await load(); window.scrollTo(0, 0) }
 async function load() { await guard(async () => { g = await api('/groups/' + gid); await render() }, load) }
+const TABS = [['tree', '🎄', 'Главная'], ['people', '👥', 'Группа'], ['wish', '✉️', 'Хочу'], ['gift', '🎁', 'Дарю'], ['chat', '💬', 'Чаты']];
 async function render() {
   const cancelled = g.status === 'CANCELLED';
   nav.hidden = cancelled; if (cancelled && tab !== 'wish') tab = 'tree';
-  nav.replaceChildren(...[['tree','Группа'],['wish','Письмо'],['gift','Подарок'],['chat','Санта']].map(([k, t]) => {
-    const b = btn(t, async () => { tab = k; await load() }); if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
-  if (tab === 'chat') return chat('santa');
+  nav.replaceChildren(...TABS.map(([k, icon, label]) => {
+    const b = el('button', {type: 'button', onclick: run(() => go(k))}, el('span', {class: 'icon', 'aria-hidden': 'true'}, icon), el('span', {}, label));
+    if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
   if (tab === 'wish') return myWishlist();
-  const head = el('div', {class: 'row'}, el('h1', {}, g.name), g.is_owner && !cancelled && g.status !== 'COMPLETED' && btn('⋯', settings, 'ghost small'));
-  const out = [head];
-  if (tab === 'tree') {
-    const p = g.progress;
-    out.push(card(el('div', {class: 'row'}, badge(STATUS[g.status], g.status)), el('p', {class: 'big'}, budget(g)),
-      el('p', {class: 'big'}, '🎁 ' + day(g.exchange_date)), el('p', {class: 'sub'}, 'Жеребьёвка: ' + day(g.draw_date))));
-    if (g.status === 'OPEN') out.push(btn('Пригласить друзей', inviteScreen, 'primary'));
-    out.push(btn('✉️ Моё письмо Санте', async () => { tab = 'wish'; await load() }));
-    if (g.status !== 'OPEN' && !cancelled) out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`]].map(([a, b]) => card(a, el('b', {}, b)))));
-    out.push(el('h2', {}, `Участники · ${g.members.length}`), card(g.members.map(m => el('div', {class: 'row member'},
-      el('div', {class: 'left'}, avatar(m), m.name, m.role === 'OWNER' && badge('Организатор')),
-      g.is_owner && g.status === 'OPEN' && m.role !== 'OWNER' && btn('Убрать', async () => { if (await ask(`Убрать участника ${m.name}?`)) { await api(`/groups/${gid}/members/${m.id}`, 'DELETE'); await load() } }, 'ghost small')))));
-    if (g.status === 'OPEN') out.push(card(`Жеребьёвка пройдёт автоматически ${day(g.draw_date)} в 20:00`, g.draw_error && el('p', {}, g.draw_error)));
-    const rv = g.reveal;
-    if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, `🎅 ${x.giver}  →  🎁 ${x.receiver}`)));
-    else if (rv.open) out.push(card(`Раскрыть, кто кому дарил? Голосов: ${rv.votes} из ${rv.need}`),
-      rv.voted ? card('✓ Ваш голос учтён') : btn('Голосую за раскрытие', async () => { await api(`/groups/${gid}/reveal`, 'POST'); await load() }, 'primary'));
-    if (g.is_owner && g.status === 'OPEN') {
-      const people = g.members.map(m => [m.id, m.name]), nm = id => g.members.find(m => m.id === id)?.name;
-      out.push(el('h2', {}, 'Исключения'), ...g.exclusions.map(x => card(el('div', {class: 'row'}, `${nm(x.a)} и ${nm(x.b)} не дарят друг другу`, btn('Убрать', async () => { await api(`/groups/${gid}/exclusions/${x.a}/${x.b}`, 'DELETE'); await load() }, 'ghost small')))),
-        form([select('Участник', 'a', people), select('Не дарит участнику (и наоборот)', 'b', people)], 'Добавить исключение', async d => { await api(`/groups/${gid}/exclusions`, 'POST', d); await load() }),
-        btn('Запустить жеребьёвку', async () => { if (await ask('Провести жеребьёвку? После неё состав и бюджет закрепятся.')) { await api(`/groups/${gid}/draw`, 'POST'); tab = 'gift'; await load() } }, 'primary'));
-    }
-    if (cancelled || g.status === 'COMPLETED') out.push(deleteButton());
-    if (!g.is_owner && g.status === 'OPEN') {
-      const nm = id => g.members.find(m => m.id === id)?.name;
-      const free = g.members.filter(m => m.id !== auth.user.id && !g.my_exclusions.includes(m.id)).map(m => [m.id, m.name]);
-      out.push(el('h2', {}, 'Мои исключения'), card(el('p', {class: 'sub'}, 'С кем не хотите оказаться в паре (до 2 человек). Видите только вы.')),
-        ...g.my_exclusions.map(id => card(el('div', {class: 'row'}, nm(id), btn('Убрать', async () => { await api(`/groups/${gid}/my-exclusions/${id}`, 'DELETE'); await load() }, 'ghost small')))),
-        g.my_exclusions.length < 2 && free.length ? form([select('Участник', 'user_id', free)], 'Исключить', async d => { await api(`/groups/${gid}/my-exclusions`, 'POST', d); await load() }) : '');
-    }
-    if (!g.is_owner && g.status === 'OPEN') out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
-  } else {
-    const r = g.recipient;
-    if (!r) out.push(card('Получатель появится после жеребьёвки'));
-    else out.push(el('h2', {}, 'Вы дарите: ' + r.name), btn('Открыть письмо получателя', recipientWishlist, 'primary'), assistant('gift'),
-      r.bought ? card('✓ Подарок куплен') : btn('Подарок куплен', async () => { await api(`/groups/${gid}/bought`, 'POST'); await load() }),
-      btn('Написать анонимно', () => chat('recipient'), 'ghost'),
-      g.received ? card('✓ Вы получили свой подарок') : btn('Я получил подарок', async () => { if (await ask('Подарок уже у вас?')) { await api(`/groups/${gid}/received`, 'POST'); await load() } }, 'ghost'));
+  if (tab === 'chat') return chat(chatSide);
+  if (tab === 'people') return screen(home, peopleTab());
+  if (tab === 'gift') return screen(home, giftTab());
+  screen(home, await mainTab());
+}
+const head = text => el('div', {class: 'row'}, el('h1', {}, text),
+  g.is_owner && g.status !== 'CANCELLED' && g.status !== 'COMPLETED' && btn('⚙️', settings, 'ghost small'));
+const step = (done, text, label, fn) => el('div', {class: 'step' + (done ? ' done' : '')}, el('span', {class: 'mark'}, done ? '✓' : ''),
+  el('div', {class: 'grow'}, el('p', {}, text), label && btn(label, fn, 'ghost small')));
+const receivedButton = () => g.received ? card('✓ Вы получили свой подарок')
+  : btn('📦 Мне вручили подарок', async () => { if (await ask('Отметить, что подарок уже у вас? Отменить это нельзя.')) { await api(`/groups/${gid}/received`, 'POST'); await load() } }, 'ghost');
+
+async function mainTab() {
+  const open = g.status === 'OPEN', cancelled = g.status === 'CANCELLED', p = g.progress;
+  const out = [head(g.name), card(el('div', {class: 'row'}, badge(STATUS[g.status], g.status)), !cancelled && el('p', {class: 'big'}, countdown(g.exchange_date)),
+    el('p', {}, '💰 Бюджет: ' + budget(g)), el('p', {}, '🎁 Вручение: ' + day(g.exchange_date)), open && el('p', {}, `🎲 Жеребьёвка: ${day(g.draw_date)} в 20:00`))];
+  if (open) {
+    const w = await api(wishApi() + '/me'), wished = w.items.length > 0, enough = g.members.length >= 3;
+    out.push(card(el('h2', {}, 'Что сделать сейчас'),
+      step(wished, wished ? `Письмо Санте: желаний ${w.items.length}` : w.editable ? 'Напишите письмо Санте, чтобы получить то, что хочется' : 'День вручения наступил: письмо уже нельзя менять', w.editable && (wished ? 'Дополнить письмо' : 'Написать письмо'), () => go('wish')),
+      step(enough, enough ? `В группе ${g.members.length} ${plural(g.members.length, 'участник', 'участника', 'участников')}` : `Для жеребьёвки нужно ещё ${3 - g.members.length}: пригласите друзей`, 'Пригласить друзей', inviteScreen),
+      step(false, g.is_owner ? 'Когда все вступят, запустите жеребьёвку. Или она пройдёт сама в назначенный день' : 'Ждём жеребьёвку. Бот пришлёт сообщение')),
+      g.draw_error && card(g.draw_error));
+    if (g.is_owner) out.push(enough ? btn('🎲 Запустить жеребьёвку', async () => { if (await ask(`Участников: ${g.members.length}. Провести жеребьёвку? После неё состав и бюджет закрепятся.`)) { await api(`/groups/${gid}/draw`, 'POST'); await go('gift') } }, 'primary') : '');
+  } else if (!cancelled) {
+    if (g.recipient) out.push(btn('🎁 Посмотреть, кому я дарю', () => go('gift'), 'primary'));
+    out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`]].map(([a, b]) => card(a, el('b', {}, b)))), receivedButton());
   }
-  screen(home, out);
+  const rv = g.reveal;
+  if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, `🎅 ${x.giver}  →  🎁 ${x.receiver}`)));
+  else if (rv.open) out.push(card(`Раскрыть, кто кому дарил? Голосов: ${rv.votes} из ${rv.need}`),
+    rv.voted ? card('✓ Ваш голос учтён') : btn('Голосую за раскрытие', async () => { await api(`/groups/${gid}/reveal`, 'POST'); await load() }, 'primary'));
+  if (cancelled || g.status === 'COMPLETED') out.push(deleteButton());
+  return out;
+}
+function peopleTab() {
+  const open = g.status === 'OPEN', nm = id => g.members.find(m => m.id === id)?.name;
+  const out = [head('Группа'), el('p', {class: 'on-red'}, g.name), open && btn('➕ Пригласить друзей', inviteScreen, 'primary'),
+    el('h2', {}, `Участники · ${g.members.length}`), card(g.members.map(m => el('div', {class: 'row member'},
+      el('div', {class: 'left'}, avatar(m), m.name, m.id === auth.user.id && el('span', {class: 'sub'}, '(вы)'), m.role === 'OWNER' && badge('Организатор')),
+      g.is_owner && open && m.role !== 'OWNER' && btn('Убрать', async () => { if (await ask(`Убрать участника ${m.name}?`)) { await api(`/groups/${gid}/members/${m.id}`, 'DELETE'); await load() } }, 'ghost small'))))];
+  if (g.is_owner && open && g.members.length > 2) {
+    const people = g.members.map(m => [m.id, m.name]);
+    out.push(el('h2', {}, 'Кто не дарит друг другу'), card(el('p', {class: 'sub'}, 'Например, пары или соседи по комнате. Необязательно.')),
+      ...g.exclusions.map(x => card(el('div', {class: 'row'}, `${nm(x.a)} и ${nm(x.b)}`, btn('Убрать', async () => { await api(`/groups/${gid}/exclusions/${x.a}/${x.b}`, 'DELETE'); await load() }, 'ghost small')))),
+      form([select('Первый участник', 'a', people), select('Второй участник', 'b', people, people[1][0])], 'Добавить исключение', async d => { await api(`/groups/${gid}/exclusions`, 'POST', d); await load() }));
+  }
+  if (!g.is_owner && open && g.members.length > 2) {
+    const free = g.members.filter(m => m.id !== auth.user.id && !g.my_exclusions.includes(m.id)).map(m => [m.id, m.name]);
+    out.push(el('h2', {}, 'Мои исключения'), card(el('p', {class: 'sub'}, 'С кем не хотите оказаться в паре (до 2 человек). Видите только вы.')),
+      ...g.my_exclusions.map(id => card(el('div', {class: 'row'}, nm(id), btn('Убрать', async () => { await api(`/groups/${gid}/my-exclusions/${id}`, 'DELETE'); await load() }, 'ghost small')))),
+      g.my_exclusions.length < 2 && free.length ? form([select('Участник', 'user_id', free)], 'Исключить', async d => { await api(`/groups/${gid}/my-exclusions`, 'POST', d); await load() }) : '');
+  }
+  if (!g.is_owner && open) out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
+  return out;
+}
+function giftTab() {
+  const r = g.recipient, out = [head('Кому я дарю'), el('p', {class: 'on-red'}, g.name)];
+  if (!r) return [...out, info('Пока секрет 🤫', `Имя получателя появится здесь после жеребьёвки (${day(g.draw_date)} в 20:00). А пока напишите своё письмо.`, btn('Написать письмо', () => go('wish')))];
+  out.push(card(el('p', {class: 'sub'}, 'Вы Тайный Санта для'), el('p', {class: 'name'}, r.name), el('p', {class: 'sub'}, 'Бюджет: ' + budget(g))),
+    btn('📜 Что хочет получить', recipientWishlist, 'primary'),
+    btn('💬 Спросить анонимно', () => go('chat', 'recipient')),
+    r.bought ? card('✓ Подарок куплен') : btn('✅ Отметить: подарок куплен', async () => { if (await ask('Подарок точно куплен? Отменить отметку нельзя.')) { await api(`/groups/${gid}/bought`, 'POST'); await load() } }, 'ghost'),
+    assistant('gift'));
+  return out;
 }
 async function chat(side) {
-  const leave = side === 'recipient' ? load : home;
-  if (!g.recipient) return screen(leave, el('h1', {}, 'Санта-почта'), card('Чат откроется после жеребьёвки'));
+  if (!g.recipient) return screen(home, el('h1', {}, 'Чаты'), info('Анонимная переписка', 'После жеребьёвки здесь можно писать своему Санте и тому, кому дарите вы. Имя Санты останется в секрете.'));
+  const mySanta = side === 'santa';
   const list = el('div', {class: 'chat'});
-  const refresh = async () => { const m = await api(`/groups/${gid}/chat/${side}`); list.replaceChildren(...m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, x.text))) };
+  let seen = '';
+  const refresh = async () => {
+    const m = await api(`/groups/${gid}/chat/${side}`), now = JSON.stringify(m); if (now === seen) return; seen = now;
+    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, x.text))
+      : [el('p', {class: 'on-red empty'}, mySanta ? 'Сообщений пока нет. Можно намекнуть Санте о желаниях.' : 'Сообщений пока нет. Спросите про размер, цвет или вкусы.')]));
+  };
   await refresh();
-  screen(leave, el('h1', {}, side === 'santa' ? 'Ваш Тайный Санта' : g.recipient.name),
-    el('p', {class: 'sub'}, side === 'santa' ? 'Кто это, пока секрет' : 'Получатель не видит вашего имени'), list,
-    form([field('Сообщение', 'text', {maxlength: 1000})], 'Отправить', async d => { await api(`/groups/${gid}/chat/${side}`, 'POST', d); view.querySelector('[name=text]').value = ''; await refresh() }));
+  const input = field('Сообщение', 'text', {maxlength: 1000, placeholder: 'Напишите здесь…', autocomplete: 'off'});
+  const phrases = mySanta ? ['Привет, Санта! 👋', 'Спасибо! 🎄'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
+  const sw = (key, text) => { const b = btn(text, () => go('chat', key), 'ghost small'); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
+  screen(home, el('h1', {}, 'Чаты'), el('div', {class: 'switch'}, sw('santa', '🎅 Мой Санта'), sw('recipient', '🎁 Кому дарю')),
+    el('p', {class: 'on-red'}, mySanta ? 'Вам пишет ваш Тайный Санта. Кто это, пока секрет.' : `${g.recipient.name} не видит вашего имени.`), list,
+    el('div', {class: 'quick'}, phrases.map(t => btn(t, () => { const i = input.querySelector('input'); i.value = t; i.focus() }, 'ghost small'))),
+    form([input], 'Отправить', async d => { await api(`/groups/${gid}/chat/${side}`, 'POST', d); view.querySelector('[name=text]').value = ''; await refresh() }),
+    mySanta && receivedButton());
   timer = setInterval(() => refresh().catch(() => {}), 4000);
 }
 

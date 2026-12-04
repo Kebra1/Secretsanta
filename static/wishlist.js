@@ -67,11 +67,11 @@ async function myWishlist(saved = '') {
       : aboutForm(w);
     screen(g.status === 'CANCELLED' ? async () => { tab = 'tree'; await load() } : home,
       el('h1', {}, 'Моё письмо'), el('p', {class: 'on-red'}, w.group_name),
-      saved && el('div', {class: 'card ok', role: 'status'}, saved), ro && card('Письмо теперь только для чтения.'),
+      saved && el('div', {class: 'card ok', role: 'status'}, saved), ro && card('Наступил день вручения или группа закрыта: письмо можно только читать.'),
       el('h2', {}, `Хочу получить · ${w.items.length} из 20`),
       list.length ? list : card(el('b', {}, 'В письме пока пусто.'), el('p', {class: 'sub'}, 'Добавьте то, что порадует вас!')),
       !ro && w.items.length < 20 && btn('Добавить желание', () => wishForm(), 'primary'),
-      el('h2', {}, 'Не дарить'), about, !ro && assistant('wish'));
+      el('h2', {}, 'Не дарить и размеры'), about, !ro && assistant('wish'));
   }, () => myWishlist());
 }
 
