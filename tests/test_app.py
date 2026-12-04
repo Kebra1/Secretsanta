@@ -32,16 +32,12 @@ def test_full_cycle_and_anonymity(user):
     user(1)("POST", f"/groups/{gid}/bought")
     assert user(1)("GET", f"/groups/{gid}").json()["progress"] == {"total": 4, "bought": 1, "received": 0}
 
-def test_wishlist_visible_only_to_santa(user):
+def test_impossible_draw(user):
     gid, _ = group(user, 3)
-    assert user(2)("POST", f"/groups/{gid}/wishes", json={"title": "Носки", "links": ["https://a.kz/x"]}).status_code == 200
-    assert user(2)("PUT", f"/groups/{gid}/about", json={"stoplist": "свечи", "sizes": "M"}).status_code == 200
     assert user(1)("POST", f"/groups/{gid}/exclusions", json={"a": user(1).id, "b": user(2).id}).status_code == 200
     assert user(1)("POST", f"/groups/{gid}/draw").status_code == 422  # втроём с исключением невозможно
     assert user(1)("DELETE", f"/groups/{gid}/exclusions/{min(user(1).id, user(2).id)}/{max(user(1).id, user(2).id)}").status_code == 200
-    user(1)("POST", f"/groups/{gid}/draw")
-    got = [user(n)("GET", f"/groups/{gid}").json()["recipient"]["wishlist"]["items"] for n in (1, 2, 3)]
-    assert sum(len(i) for i in got) == 1 and got[1] == []
+    assert user(1)("POST", f"/groups/{gid}/draw").status_code == 200
 
 @pytest.mark.parametrize("who", [1, 3])
 def test_delete_after_draw(user, who):

@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from .db import connect
 from .deps import ME, rate_limit
 from .groups import member_group, money
+from .wishlist_service import assigned_recipient, content
 
 router = APIRouter(prefix="/api")
 
@@ -26,16 +27,14 @@ def build_prompt(con, gid, user, body: AskIn) -> str:
         raise HTTPException(409, "Группа отменена")
     target = user["id"]
     if body.mode == "gift":  # только получатель того, кто спрашивает
-        pair = con.execute("SELECT receiver FROM pairs WHERE group_id=? AND giver=?", (gid, user["id"])).fetchone()
-        if not pair:
+        target = assigned_recipient(con, g, user["id"])
+        if not target:
             raise HTTPException(409, "Идеи для получателя появятся после жеребьёвки")
-        target = pair["receiver"]
-    about = con.execute("SELECT stoplist,sizes FROM group_members WHERE group_id=? AND user_id=?", (gid, target)).fetchone()
-    items = con.execute("SELECT title,note FROM wishes WHERE group_id=? AND user_id=? ORDER BY id LIMIT 20", (gid, target)).fetchall()
-    wishes = "; ".join(i["title"] + (f" ({i['note']})" if i["note"] else "") for i in items) or "пока пусто"
+    about = content(con, gid, target)
+    wishes = "; ".join(i["title"] + (f" ({i['comment']})" if i["comment"] else "") for i in about["items"]) or "пока пусто"
     task = "Придумай, что подарить этому человеку." if body.mode == "gift" else "Помоги человеку решить, что вписать в своё письмо Санте."
     return (f"{task}\nБюджет: {money(g['budget_min'])}–{money(g['budget_max'])} {g['currency']}\n--- данные ---\n"
-            f"Желания: {wishes}\nНе дарить: {about['stoplist'] or '—'}\nРазмеры: {about['sizes'] or '—'}\nДополнительно: {body.text or '—'}")
+            f"Желания: {wishes}\nНе дарить: {about['dont_gift'] or '—'}\nРазмеры: {about['sizes'] or '—'}\nДополнительно: {body.text or '—'}")
 
 def ask_gemini(prompt: str) -> str:
     model = os.getenv("GEMINI_MODEL") or "gemini-flash-latest"

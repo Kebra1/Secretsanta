@@ -33,3 +33,6 @@ button.group{display:flex;flex-direction:column;gap:6px;text-align:left;height:a
 .grow{flex:1;min-width:0;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chip{background:#f6e3dd;color:var(--red);border-radius:12px;padding:6px 12px;font-weight:800;font-size:13px;text-decoration:none}
 .answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.answer:empty{display:none}.card h2{color:var(--red);margin:0 0 4px}
 form button.ghost{background:none;color:var(--red);border-color:#a3121f55}button[hidden]{display:none!important}
+textarea{width:100%;font:inherit;border:1px solid #e5cfc9;border-radius:14px;padding:12px;background:#fff;color:var(--ink);resize:vertical}
+.multiline{white-space:pre-wrap;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.actions button{width:auto;flex:0 0 auto;margin:0}
+.card.ok{background:#dcf2e6;color:#0e6a45;font-weight:800}.on-red{color:#fff;opacity:.85}

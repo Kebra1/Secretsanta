@@ -45,6 +45,25 @@ def _statements(path, sqlite_mode):
             sql = sql.replace(old, new)
     return [s for s in sql.split(";") if s.strip()]
 
+def _move_wishes(con):
+    """Переносит желания и «не дарить» из прежних таблиц; старую таблицу откладывает, не удаляя."""
+    now, lists = utcnow(), {}
+    def wishlist(gid, uid, dont="", sizes=""):
+        if (gid, uid) not in lists:
+            lists[gid, uid] = new_id()
+            con.execute("INSERT INTO wishlists(id,group_id,user_id,dont_gift,sizes,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
+                        (lists[gid, uid], gid, uid, dont, sizes, now, now))
+        return lists[gid, uid]
+    for m in con.execute("SELECT group_id,user_id,stoplist,sizes FROM group_members WHERE stoplist!='' OR sizes!=''").fetchall():
+        wishlist(str(m["group_id"]), str(m["user_id"]), m["stoplist"], m["sizes"])
+    for position, w in enumerate(con.execute("SELECT * FROM wishes ORDER BY id").fetchall()):
+        con.execute("INSERT INTO wishlist_items(id,wishlist_id,title,comment,url,extra_links,photo,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (new_id(), wishlist(str(w["group_id"]), str(w["user_id"])), w["title"], w["note"] or "", w["link"] or "",
+                     w["more_links"] or "", w["photo"], position, now, now))
+    con.execute("ALTER TABLE wishes RENAME TO archived_wishes")
+
+AFTER = {"004_wishlists.sql": _move_wishes}
+
 def migrate(con):
     sqlite_mode = isinstance(con, sqlite3.Connection)
     if sqlite_mode:
@@ -66,6 +85,8 @@ def migrate(con):
         if path.name not in done:
             for statement in _statements(path, sqlite_mode):
                 con.execute(statement)
+            if path.name in AFTER:
+                AFTER[path.name](con)
             con.execute("INSERT INTO schema_migrations(name) VALUES(?)", (path.name,))
     con.commit()
 

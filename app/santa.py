@@ -1,8 +1,7 @@
-"""Детали группы, вишлисты, жеребьёвка, анонимный чат, статусы и раскрытие пар."""
-from typing import Annotated
+"""Детали группы, жеребьёвка, анонимный чат, статусы и раскрытие пар."""
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from .deps import DB, ME, notify
 from .draw import DrawImpossible
 from .groups import member_group, require_owner, require_open, summary
@@ -11,14 +10,6 @@ from .jobs import perform_draw, today
 router = APIRouter(prefix="/api")
 AVATAR = "COALESCE(u.custom_avatar,u.photo_url) avatar"
 
-def wishlist(con, gid, uid):
-    m = con.execute("SELECT stoplist,sizes FROM group_members WHERE group_id=? AND user_id=?", (gid, uid)).fetchone()
-    rows = con.execute("SELECT id,title,note,link,more_links,CASE WHEN photo IS NULL THEN 0 ELSE 1 END has_photo "
-                       "FROM wishes WHERE group_id=? AND user_id=? ORDER BY id", (gid, uid)).fetchall()
-    items = [{"id": r["id"], "title": r["title"], "note": r["note"], "has_photo": bool(r["has_photo"]),
-              "links": [x for x in [r["link"], *(r["more_links"] or "").split("\n")] if x]} for r in rows]
-    return {"stoplist": m["stoplist"], "sizes": m["sizes"], "items": items}
-
 @router.get("/groups/{gid}")
 def details(gid: UUID, u=ME, con=DB):
     gid = str(gid)
@@ -26,16 +17,16 @@ def details(gid: UUID, u=ME, con=DB):
     members = [dict(m) for m in con.execute(f"SELECT u.id, u.display_name name, {AVATAR}, m.role FROM users u JOIN group_members m ON m.user_id=u.id "
                                             "WHERE m.group_id=? ORDER BY m.role DESC, u.display_name", (gid,)).fetchall()]
     s = con.execute("SELECT COUNT(*) total, COALESCE(SUM(bought),0) bought, COALESCE(SUM(received),0) received FROM pairs WHERE group_id=?", (gid,)).fetchone()
-    mine = con.execute("SELECT p.receiver,p.bought,u.display_name name FROM pairs p JOIN users u ON u.id=p.receiver WHERE group_id=? AND giver=?", (gid, u["id"])).fetchone()
+    mine = con.execute("SELECT p.bought,u.display_name name FROM pairs p JOIN users u ON u.id=p.receiver WHERE group_id=? AND giver=?", (gid, u["id"])).fetchone()
     incoming = con.execute("SELECT received FROM pairs WHERE group_id=? AND receiver=?", (gid, u["id"])).fetchone()
     votes = [r["user_id"] for r in con.execute("SELECT user_id FROM votes WHERE group_id=?", (gid,)).fetchall()]
     out = {**summary(g, len(members)), "role": g["role"], "is_owner": g["owner_id"] == u["id"], "draw_error": g["draw_error"],
            "members": members, "progress": {k: int(s[k]) for k in ("total", "bought", "received")},
-           "my_wishlist": wishlist(con, gid, u["id"]), "recipient": None, "received": bool(incoming and incoming["received"]),
+           "recipient": None, "received": bool(incoming and incoming["received"]),
            "reveal": {"open": g["status"] != "OPEN" and g["status"] != "CANCELLED" and str(today()) >= g["exchange_date"],
                       "votes": len(votes), "need": len(members) // 2 + 1, "voted": u["id"] in votes, "pairs": None}}
     if mine:
-        out["recipient"] = {"name": mine["name"], "bought": bool(mine["bought"]), "wishlist": wishlist(con, gid, mine["receiver"])}
+        out["recipient"] = {"name": mine["name"], "bought": bool(mine["bought"])}
     if g["revealed"]:
         rows = con.execute("SELECT a.display_name giver, b.display_name receiver FROM pairs p JOIN users a ON a.id=p.giver "
                            "JOIN users b ON b.id=p.receiver WHERE p.group_id=? ORDER BY a.display_name", (gid,)).fetchall()
@@ -50,56 +41,12 @@ def active(con, gid, u):
         raise HTTPException(409, "Группа отменена")
     return g
 
-Link = Annotated[str, Field(max_length=500, pattern=r"^https?://\S+$")]
-
-class WishIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    title: str = Field(min_length=1, max_length=100, pattern=r"\S")
-    note: str = Field("", max_length=300)
-    links: list[Link] = Field(default_factory=list, max_length=3)
-    photo: str | None = Field(None, max_length=160_000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
-
-class AboutIn(BaseModel):
-    stoplist: str = Field("", max_length=300)
-    sizes: str = Field("", max_length=100)
-
 class PairIn(BaseModel):
     a: UUID
     b: UUID
 
 class MsgIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000, pattern=r"\S")
-
-@router.post("/groups/{gid}/wishes")
-def add_wish(gid: UUID, body: WishIn, u=ME, con=DB):
-    active(con, str(gid), u)
-    if con.execute("SELECT COUNT(*) c FROM wishes WHERE group_id=? AND user_id=?", (str(gid), u["id"])).fetchone()["c"] >= 20:
-        raise HTTPException(409, "В письме может быть не больше 20 желаний")
-    links = body.links or [""]
-    con.execute("INSERT INTO wishes(group_id,user_id,title,note,link,more_links,photo) VALUES(?,?,?,?,?,?,?)",
-                (str(gid), u["id"], body.title.strip(), body.note, links[0], "\n".join(links[1:]), body.photo))
-    return {"ok": True}
-
-@router.get("/wishes/{wid}/photo")
-def photo(wid: int, u=ME, con=DB):
-    # фото видят только автор желания и его Тайный Санта
-    row = con.execute("SELECT w.photo FROM wishes w WHERE w.id=? AND (w.user_id=? OR EXISTS("
-                      "SELECT 1 FROM pairs p WHERE p.group_id=w.group_id AND p.receiver=w.user_id AND p.giver=?))",
-                      (wid, u["id"], u["id"])).fetchone()
-    if not row or not row["photo"]:
-        raise HTTPException(404, "Фото не найдено")
-    return {"photo": row["photo"]}
-
-@router.delete("/wishes/{wid}")
-def del_wish(wid: int, u=ME, con=DB):
-    con.execute("DELETE FROM wishes WHERE id=? AND user_id=?", (wid, u["id"]))
-    return {"ok": True}
-
-@router.put("/groups/{gid}/about")
-def about(gid: UUID, body: AboutIn, u=ME, con=DB):
-    active(con, str(gid), u)
-    con.execute("UPDATE group_members SET stoplist=?,sizes=? WHERE group_id=? AND user_id=?", (body.stoplist, body.sizes, str(gid), u["id"]))
-    return {"ok": True}
 
 def editable_exclusions(con, gid, u):
     con.lock_group(gid)
