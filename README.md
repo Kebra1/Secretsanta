@@ -1,4 +1,4 @@
-# Тайный Санта — Telegram Mini App
+# Qūpia Santa — Telegram Mini App
 FastAPI, фронт на обычном JS без сборки. Локально SQLite, на Vercel Postgres.
 
 ## Локальный запуск

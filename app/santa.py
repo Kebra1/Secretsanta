@@ -134,7 +134,7 @@ def post_msg(gid: UUID, side: str, body: MsgIn, bg: BackgroundTasks, u=ME, con=D
     p = pair_for(con, str(gid), u, side)
     santa = side == "recipient"
     con.execute("INSERT INTO messages(pair_id,from_santa,text) VALUES(?,?,?)", (p["id"], int(santa), body.text))
-    notify(bg, con, [p["receiver"] if santa else p["giver"]], "✉️ Новое письмо от Тайного Санты" if santa else "✉️ Ваш получатель ответил Санте")
+    notify(bg, con, [p["receiver"] if santa else p["giver"]], "✉️ Новое письмо от Qūpia Santa" if santa else "✉️ Ваш получатель ответил Санте")
     return {"ok": True}
 
 @router.post("/groups/{gid}/bought")

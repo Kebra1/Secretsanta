@@ -35,7 +35,7 @@ def handle(update):
     url = webapp_url()
     if parts and parts[0] == "/start" and url:
         link = url + (f"?join={quote(parts[1])}" if len(parts) > 1 else "")
-        markup = {"inline_keyboard": [[{"text": "🎄 Открыть Тайного Санту", "web_app": {"url": link}}]]}
+        markup = {"inline_keyboard": [[{"text": "🎄 Открыть Qūpia Santa", "web_app": {"url": link}}]]}
         send(os.environ["BOT_TOKEN"], msg["chat"]["id"], "Хо-хо-хо! Готовы к обмену подарками?", markup)
 
 async def poll():

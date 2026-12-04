@@ -32,7 +32,7 @@ async def lifespan(_):
     for t in tasks:
         t.cancel()
 
-app = FastAPI(title="Тайный Санта", lifespan=lifespan)
+app = FastAPI(title="Qūpia Santa", lifespan=lifespan)
 
 origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip() and o.strip() != "*"]
 if origins:  # без списка кросс-доменные запросы запрещены

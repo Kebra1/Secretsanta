@@ -71,3 +71,4 @@ nav .icon{width:28px;height:28px;background:currentColor;-webkit-mask:var(--ic) 
 .ic-home{--ic:url(img/ic-home.png)}.ic-people{--ic:url(img/ic-people.png)}.ic-wish{--ic:url(img/ic-wish.png)}.ic-gift{--ic:url(img/ic-gift.png)}.ic-chat{--ic:url(img/ic-chat.png)}
 .logo{display:block;align-self:center;width:min(240px,64%);height:auto;border-radius:50%;border:4px solid var(--gold);box-shadow:0 14px 28px #2a040888}
 .tree{width:min(260px,76%)}
+.logo{width:min(260px,70%);border-radius:30px}.brand{align-self:center;margin:0;font-size:26px;color:var(--gold)}

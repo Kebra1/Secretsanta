@@ -64,7 +64,7 @@ const countdown = d => { const n = daysLeft(d); return n > 0 ? `До вруче�
 async function go(next, side) { tab = next; if (side) chatSide = side; await load(); window.scrollTo(0, 0) }
 const loading = (text = 'Загружаем…') => view.replaceChildren(el('div', {class: 'loader', role: 'status'}, el('div', {class: 'spin'}), text));
 function problem(title, text, retry) { nav.hidden = true; screen(null, el('h1', {}, title), card(text), retry && btn('Попробовать ещё раз', retry, 'primary')) }
-window.onAuthLost = () => problem('Тайный Санта', auth.error);
+window.onAuthLost = () => problem('Qūpia Santa', auth.error);
 async function guard(fn, retry) { try { await fn() } catch (x) { if (auth.state === 'authenticated') problem('Упс', x.message, retry) } }
 
 // ---------- мои группы ----------
@@ -76,7 +76,7 @@ async function home() {
       el('div', {class: 'row'}, el('h1', {}, 'Мои группы'), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
       groups.length ? groups.map(x => el('button', {type: 'button', class: 'card group', onclick: run(() => openGroup(x.id))},
         el('div', {class: 'row'}, el('b', {}, x.name), badge(STATUS[x.status], x.status)), el('span', {class: 'sub'}, `${budget(x)} · участников: ${x.participants}`)))
-        : [santa(), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
+        : [santa(), el('h2', {class: 'brand'}, 'Qūpia Santa'), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
           el('ol', {class: 'how'}, ['Создайте группу или откройте ссылку-приглашение от друга', 'Напишите письмо Санте: что хотите получить',
             'После жеребьёвки узнаете, кому дарите. Имена остаются в секрете'].map(t => el('li', {}, t))))],
       btn('➕ Создать группу', createScreen, 'primary'));
@@ -130,7 +130,7 @@ async function inviteScreen() {
   const others = g.is_owner ? (await api(`/groups/${gid}/invitations`)).filter(x => !x.mine) : [];
   const issue = async single_use => { await api(`/groups/${gid}/invitations`, 'POST', {single_use}); await inviteScreen() };
   const share = async () => {
-    const text = 'Вступай в Тайного Санту: ' + g.name;
+    const text = 'Вступай в Qūpia Santa: ' + g.name;
     if (tg?.initData) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`);
     else if (navigator.share) await navigator.share({url, text}).catch(() => {});
     else await copy();
@@ -155,7 +155,7 @@ async function preview(token) {
     const p = await api('/invitations/' + encodeURIComponent(token));
     if (p.already_member) return openGroup(p.group_id);
     const x = p.group;
-    screen(home, santa(), el('h1', {}, 'Вас пригласили!'), card(el('h2', {}, x.name), el('p', {}, 'Бюджет: ' + budget(x)), el('p', {}, 'Жеребьёвка: ' + day(x.draw_date)),
+    screen(home, santa(), el('h2', {class: 'brand'}, 'Qūpia Santa'), el('h1', {}, 'Вас пригласили!'), card(el('h2', {}, x.name), el('p', {}, 'Бюджет: ' + budget(x)), el('p', {}, 'Жеребьёвка: ' + day(x.draw_date)),
       el('p', {}, 'Вручение: ' + day(x.exchange_date)), el('p', {}, 'Участников: ' + x.participants)),
       el('p', {class: 'on-red'}, 'После вступления напишите письмо Санте. Кто кому дарит, решит жеребьёвка.'),
       btn('Вступить в группу', async () => openGroup((await api(`/invitations/${encodeURIComponent(token)}/join`, 'POST')).group_id), 'primary'),
@@ -174,7 +174,7 @@ function tree(lit, total) {  // картинку можно заменить в 
   ${spots.slice(0,n).map(([x,y],i) => i < on ? `<circle cx="${x}" cy="${y}" r="46" fill="url(#w)"/><circle cx="${x}" cy="${y}" r="17" fill="#fff3cc" stroke="#ffd877" stroke-width="4"/>` : `<circle cx="${x}" cy="${y}" r="15" fill="#fff4" stroke="#fffc" stroke-width="3"/>`).join('')}</svg>`;
   return s;
 }
-const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qypyia Santa', width: 240, height: 240});
+const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qūpia Santa', width: 480, height: 420});
 function assistant(mode) {
   const out = el('div', {class: 'answer', 'aria-live': 'polite'});
   const text = el('input', {maxlength: 300, placeholder: mode === 'gift' ? 'Что ещё знаете о человеке?' : 'Например: люблю кофе, книги и футбол'});
@@ -254,7 +254,7 @@ function peopleTab() {
 function giftTab() {
   const r = g.recipient, out = [head('Кому я дарю'), el('p', {class: 'on-red'}, g.name)];
   if (!r) return [...out, info('Пока секрет 🤫', `Имя получателя появится здесь после жеребьёвки (${day(g.draw_date)} в 20:00). А пока напишите своё письмо.`, btn('Написать письмо', () => go('wish')))];
-  out.push(card(el('p', {class: 'sub'}, 'Вы Тайный Санта для'), el('p', {class: 'name'}, r.name), el('p', {class: 'sub'}, 'Бюджет: ' + budget(g))),
+  out.push(card(el('p', {class: 'sub'}, 'Вы Qūpia Santa для'), el('p', {class: 'name'}, r.name), el('p', {class: 'sub'}, 'Бюджет: ' + budget(g))),
     btn('📜 Что хочет получить', recipientWishlist, 'primary'),
     btn('💬 Спросить анонимно', () => go('chat', 'recipient')),
     r.bought ? card('✓ Подарок куплен') : btn('✅ Отметить: подарок куплен', async () => { if (await ask('Подарок точно куплен? Отменить отметку нельзя.')) { await api(`/groups/${gid}/bought`, 'POST'); await load() } }, 'ghost'),
@@ -288,7 +288,7 @@ async function chat(side) {
   screen(home, el('h1', {}, 'Чаты'), el('div', {class: 'switch'}, sw('santa', '🎅 Мой Санта'), sw('recipient', '🎁 Кому дарю')),
     el('section', {class: 'messenger'},
       el('header', {}, el('span', {class: 'avatar', 'aria-hidden': 'true'}, mySanta ? '🎅' : '🎁'),
-        el('div', {class: 'grow'}, el('b', {}, mySanta ? 'Ваш Тайный Санта' : g.recipient.name), el('small', {}, mySanta ? 'Кто это, пока секрет' : 'Не видит вашего имени'))),
+        el('div', {class: 'grow'}, el('b', {}, mySanta ? 'Ваш Qūpia Santa' : g.recipient.name), el('small', {}, mySanta ? 'Кто это, пока секрет' : 'Не видит вашего имени'))),
       list, quick, composer),
     mySanta && receivedButton());
   list.scrollTop = list.scrollHeight;
@@ -298,7 +298,7 @@ async function chat(side) {
 async function start() {
   nav.hidden = true; loading('Входим через Telegram…');
   await signIn();
-  if (auth.state !== 'authenticated') return problem('Тайный Санта', auth.error, auth.state === 'error' && start);
+  if (auth.state !== 'authenticated') return problem('Qūpia Santa', auth.error, auth.state === 'error' && start);
   api('/ping').catch(() => {});
   const invite = inviteParam();
   invite ? await preview(invite) : await home();
