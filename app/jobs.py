@@ -1,6 +1,7 @@
 """Работа по расписанию: автожеребьёвка в назначенную дату и напоминания о вручении."""
 import os
 from datetime import date, datetime, timedelta, timezone
+from .audit import exclusion_pairs, record
 from .bot import send
 from .db import connect
 from .draw import draw, DrawImpossible
@@ -15,16 +16,17 @@ def draw_due(moment: datetime | None = None) -> date:
     moment = moment or datetime.now(timezone(timedelta(hours=5)))
     return (moment - timedelta(hours=DRAW_HOUR)).date()
 
-def perform_draw(con, gid):
+def perform_draw(con, gid, actor_id=None):
     """Возвращает id участников или None, если группа уже не принимает жеребьёвку."""
     con.lock_group(gid)
     if con.execute("SELECT status FROM groups WHERE id=?", (gid,)).fetchone()["status"] != "OPEN":
         return None
     ids = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=?", (gid,)).fetchall()]
-    ex = [(r["a"], r["b"]) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,)).fetchall()]
+    ex = exclusion_pairs(con, gid)
     for giver, receiver in draw(ids, ex).items():
         con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, giver, receiver))
     con.execute("UPDATE groups SET status='DRAWN', draw_error=NULL WHERE id=?", (gid,))
+    record(con, "draw_executed", gid, actor_id)
     return ids
 
 def _notify(con, ids, text):

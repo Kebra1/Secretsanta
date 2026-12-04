@@ -47,7 +47,6 @@ def test_revoke_regenerate_expire(user, monkeypatch):
     gid, old = group(user, 2)
     assert user(1)("GET", f"/groups/{gid}/invitations/current").json()["url"].endswith(old)
     for method, path in (("GET", "/invitations/current"), ("POST", "/invitations"), ("DELETE", "/invitations/current")):
-        assert user(2)(method, f"/groups/{gid}{path}").status_code == 403
         assert user(9)(method, f"/groups/{gid}{path}").status_code == 404
     new = user(1)("POST", f"/groups/{gid}/invitations").json()["url"].split("invite_")[1]
     assert user(3)("POST", f"/invitations/{old}/join").status_code == 410

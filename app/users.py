@@ -1,9 +1,10 @@
 """Автоматическая регистрация, сессии, профиль и удаление аккаунта."""
 import os, secrets, time
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
+from .audit import exclusion_pairs, record
 from .db import new_id, utcnow
-from .deps import DB, ME, bearer, digest, rate_limit
+from .deps import DB, ME, bearer, digest, notify, rate_limit
 from .draw import draw, DrawImpossible
 from .telegram_auth import InvalidInitData, verify_init_data
 
@@ -78,19 +79,21 @@ def edit_me(body: ProfileIn, u=ME, con=DB):
     return {"ok": True}
 
 @router.delete("/me")
-def delete_me(u=ME, con=DB):
+def delete_me(bg: BackgroundTasks, u=ME, con=DB):
     me = u["id"]
     for p in con.execute("SELECT group_id,receiver FROM pairs WHERE giver=?", (me,)).fetchall():
         gid, r = p["group_id"], p["receiver"]
         con.lock_group(gid)
         g = con.execute("SELECT giver FROM pairs WHERE group_id=? AND receiver=?", (gid, me)).fetchone()["giver"]
         left = [x["user_id"] for x in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, me)).fetchall()]
-        ex = [(x["a"], x["b"]) for x in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,)).fetchall()]
+        ex = exclusion_pairs(con, gid)
         con.execute("DELETE FROM pairs WHERE group_id=? AND (giver=? OR receiver=?)", (gid, me, me))
         if g != r and frozenset((g, r)) not in {frozenset(e) for e in ex}:
             con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, g, r))
+            notify(bg, con, [g], "Участник удалил аккаунт: у вас изменился получатель подарка. Откройте приложение.")
         else:  # цепочку не склеить: новая жеребьёвка для группы
             con.execute("DELETE FROM pairs WHERE group_id=?", (gid,))
+            notify(bg, con, left, "Участник удалил аккаунт: в вашей группе пары нужно распределить заново. Проверьте приложение.")
             try:
                 for a, b in draw(left, ex).items():
                     con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, a, b))
@@ -104,5 +107,7 @@ def delete_me(u=ME, con=DB):
             con.execute("UPDATE group_members SET role='OWNER' WHERE group_id=? AND user_id=?", (g["id"], nxt["user_id"]))
         else:
             con.execute("DELETE FROM groups WHERE id=?", (g["id"],))
+    record(con, "account_deleted")
+    con.execute("UPDATE audit_log SET actor_id=NULL WHERE actor_id=?", (me,))
     con.execute("DELETE FROM users WHERE id=?", (me,))
     return {"ok": True}

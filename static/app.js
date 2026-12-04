@@ -113,8 +113,10 @@ function settings() {
 
 // ---------- приглашения ----------
 async function inviteScreen() {
-  let {url} = await api(`/groups/${gid}/invitations/current`);
+  let {url, single_use: once} = await api(`/groups/${gid}/invitations/current`);
   if (!url) url = (await api(`/groups/${gid}/invitations`, 'POST')).url;
+  const others = g.is_owner ? (await api(`/groups/${gid}/invitations`)).filter(x => !x.mine) : [];
+  const issue = async single_use => { await api(`/groups/${gid}/invitations`, 'POST', {single_use}); await inviteScreen() };
   const share = async () => {
     const text = 'Вступай в Тайного Санту: ' + g.name;
     if (tg?.initData) tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(text)}`);
@@ -126,9 +128,13 @@ async function inviteScreen() {
     say('Ссылка скопирована');
   };
   const input = el('input', {readonly: '', 'aria-label': 'Ссылка-приглашение'}); input.value = url;
-  screen(load, el('h1', {}, 'Пригласить друзей'), card(input, btn('Поделиться', share), btn('Скопировать ссылку', copy, 'ghost')),
-    btn('Отозвать и выпустить новую', async () => { if (await ask('Старая ссылка перестанет работать. Продолжить?')) { await api(`/groups/${gid}/invitations`, 'POST'); await inviteScreen() } }, 'ghost'),
-    btn('Отозвать ссылку', async () => { if (await ask('Отозвать ссылку? По ней никто не сможет вступить.')) { await api(`/groups/${gid}/invitations/current`, 'DELETE'); await load() } }, 'ghost'));
+  screen(load, el('h1', {}, 'Пригласить друзей'), card(el('p', {class: 'sub'}, once ? 'Одноразовая ссылка: сработает для одного человека' : 'Ссылка для всех друзей'), input, btn('Поделиться', share), btn('Скопировать ссылку', copy, 'ghost')),
+    btn(once ? 'Сделать ссылку для всех' : 'Сделать одноразовую ссылку', async () => { if (await ask('Ваша прежняя ссылка перестанет работать. Продолжить?')) await issue(!once) }, 'ghost'),
+    btn('Отозвать и выпустить новую', async () => { if (await ask('Старая ссылка перестанет работать. Продолжить?')) await issue(once) }, 'ghost'),
+    btn('Отозвать ссылку', async () => { if (await ask('Отозвать ссылку? По ней никто не сможет вступить.')) { await api(`/groups/${gid}/invitations/current`, 'DELETE'); await load() } }, 'ghost'),
+    others.length && el('h2', {}, 'Ссылки участников'),
+    others.map(x => card(el('div', {class: 'row'}, `${x.creator || 'Участник'}${x.single_use ? ' · одноразовая' : ''}`,
+      btn('Отозвать', async () => { if (await ask('Отозвать эту ссылку?')) { await api(`/groups/${gid}/invitations/${x.id}`, 'DELETE'); await inviteScreen() } }, 'ghost small')))));
   nav.hidden = true;
 }
 async function preview(token) {
@@ -183,7 +189,7 @@ async function render() {
     const p = g.progress;
     out.push(card(el('div', {class: 'row'}, badge(STATUS[g.status], g.status)), el('p', {class: 'big'}, budget(g)),
       el('p', {class: 'big'}, '🎁 ' + day(g.exchange_date)), el('p', {class: 'sub'}, 'Жеребьёвка: ' + day(g.draw_date))));
-    if (g.is_owner && g.status === 'OPEN') out.push(btn('Пригласить друзей', inviteScreen, 'primary'));
+    if (g.status === 'OPEN') out.push(btn('Пригласить друзей', inviteScreen, 'primary'));
     out.push(btn('✉️ Моё письмо Санте', async () => { tab = 'wish'; await load() }));
     if (g.status !== 'OPEN' && !cancelled) out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`]].map(([a, b]) => card(a, el('b', {}, b)))));
     out.push(el('h2', {}, `Участники · ${g.members.length}`), card(g.members.map(m => el('div', {class: 'row member'},
@@ -201,6 +207,13 @@ async function render() {
         btn('Запустить жеребьёвку', async () => { if (await ask('Провести жеребьёвку? После неё состав и бюджет закрепятся.')) { await api(`/groups/${gid}/draw`, 'POST'); tab = 'gift'; await load() } }, 'primary'));
     }
     if (cancelled || g.status === 'COMPLETED') out.push(deleteButton());
+    if (!g.is_owner && g.status === 'OPEN') {
+      const nm = id => g.members.find(m => m.id === id)?.name;
+      const free = g.members.filter(m => m.id !== auth.user.id && !g.my_exclusions.includes(m.id)).map(m => [m.id, m.name]);
+      out.push(el('h2', {}, 'Мои исключения'), card(el('p', {class: 'sub'}, 'С кем не хотите оказаться в паре (до 2 человек). Видите только вы.')),
+        ...g.my_exclusions.map(id => card(el('div', {class: 'row'}, nm(id), btn('Убрать', async () => { await api(`/groups/${gid}/my-exclusions/${id}`, 'DELETE'); await load() }, 'ghost small')))),
+        g.my_exclusions.length < 2 && free.length ? form([select('Участник', 'user_id', free)], 'Исключить', async d => { await api(`/groups/${gid}/my-exclusions`, 'POST', d); await load() }) : '');
+    }
     if (!g.is_owner && g.status === 'OPEN') out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
   } else {
     const r = g.recipient;

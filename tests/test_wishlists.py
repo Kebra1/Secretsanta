@@ -111,7 +111,7 @@ def test_old_wishes_are_migrated(user, monkeypatch, tmp_path):
     from app import db
     real = db.MIGRATIONS
     old = tmp_path / "m"; old.mkdir()
-    for f in sorted(real.glob("00[123]*.sql")):
+    for f in sorted(real.glob("00[1235]*.sql")):
         (old / f.name).write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(db, "MIGRATIONS", old)
     gid, _ = group(user, 2)

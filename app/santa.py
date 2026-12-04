@@ -1,8 +1,8 @@
 """Детали группы, жеребьёвка, анонимный чат, статусы и раскрытие пар."""
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks
-from pydantic import BaseModel, Field
-from .deps import DB, ME, notify
+from pydantic import BaseModel, ConfigDict, Field
+from .deps import DB, ME, notify, rate_limit
 from .draw import DrawImpossible
 from .groups import deletable, member_group, require_owner, require_open, summary
 from .jobs import perform_draw, today
@@ -32,6 +32,7 @@ def details(gid: UUID, u=ME, con=DB):
         rows = con.execute("SELECT a.display_name giver, b.display_name receiver FROM pairs p JOIN users a ON a.id=p.giver "
                            "JOIN users b ON b.id=p.receiver WHERE p.group_id=? ORDER BY a.display_name", (gid,)).fetchall()
         out["reveal"]["pairs"] = [dict(r) for r in rows]
+    out["my_exclusions"] = [r["other_id"] for r in con.execute("SELECT other_id FROM personal_exclusions WHERE group_id=? AND user_id=?", (gid, u["id"])).fetchall()]
     if out["is_owner"]:
         out["exclusions"] = [dict(r) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,)).fetchall()]
     return out
@@ -71,16 +72,44 @@ def unexclude(gid: UUID, a: UUID, b: UUID, u=ME, con=DB):
     con.execute("DELETE FROM exclusions WHERE group_id=? AND a=? AND b=?", (str(gid), str(a), str(b)))
     return {"ok": True}
 
-@router.post("/groups/{gid}/draw")
+@router.post("/groups/{gid}/draw", dependencies=[rate_limit("draw", 10)])
 def run_draw(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     require_owner(member_group(con, str(gid), u), u)
     try:
-        ids = perform_draw(con, str(gid))
+        ids = perform_draw(con, str(gid), u["id"])
     except DrawImpossible as e:
         raise HTTPException(422, str(e))
     if ids is None:
         raise HTTPException(409, "Жеребьёвка уже проведена или группа отменена")
     notify(bg, con, ids, "🎄 Жеребьёвка прошла! Откройте приложение и узнайте, кому дарите подарок.")
+    return {"ok": True}
+
+MAX_PERSONAL = 2  # чтобы жеребьёвка оставалась возможной
+
+class PersonalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    user_id: UUID
+
+def own_exclusions(con, gid, u):
+    con.lock_group(gid)
+    require_open(member_group(con, gid, u))
+
+@router.post("/groups/{gid}/my-exclusions")
+def add_personal(gid: UUID, body: PersonalIn, u=ME, con=DB):
+    gid, other = str(gid), str(body.user_id)
+    own_exclusions(con, gid, u)
+    if other == u["id"] or not con.execute("SELECT 1 FROM group_members WHERE group_id=? AND user_id=?", (gid, other)).fetchone():
+        raise HTTPException(422, "Выберите другого участника группы")
+    mine = {r["other_id"] for r in con.execute("SELECT other_id FROM personal_exclusions WHERE group_id=? AND user_id=?", (gid, u["id"])).fetchall()}
+    if other not in mine and len(mine) >= MAX_PERSONAL:
+        raise HTTPException(409, f"Можно исключить не больше {MAX_PERSONAL} участников")
+    con.execute("INSERT INTO personal_exclusions(group_id,user_id,other_id) VALUES(?,?,?) ON CONFLICT DO NOTHING", (gid, u["id"], other))
+    return {"ok": True}
+
+@router.delete("/groups/{gid}/my-exclusions/{other}")
+def remove_personal(gid: UUID, other: UUID, u=ME, con=DB):
+    own_exclusions(con, str(gid), u)
+    con.execute("DELETE FROM personal_exclusions WHERE group_id=? AND user_id=? AND other_id=?", (str(gid), u["id"], str(other)))
     return {"ok": True}
 
 def pair_for(con, gid, u, side):

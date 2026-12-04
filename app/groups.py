@@ -5,9 +5,10 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from .audit import record
 from .db import new_id, utcnow
 from .deps import DB, ME, notify
-from .invitations import create_invitation, invite_url
+from .invitations import create_invitation, invite_url, revoke_own
 from .jobs import today
 
 router = APIRouter(prefix="/api/groups")
@@ -84,6 +85,7 @@ def create(body: GroupIn, request: Request, u=ME, con=DB):
                 "VALUES(?,?,?,?,?,?,?,?,'OPEN',?,?)", (gid, body.name, u["id"], str(body.budget_min), str(body.budget_max), body.currency,
                                                      str(body.draw_date), str(body.exchange_date), now, now))
     con.execute("INSERT INTO group_members(id,group_id,user_id,role,joined_at) VALUES(?,?,?,'OWNER',?)", (new_id(), gid, u["id"], now))
+    record(con, "group_created", gid, u["id"])
     token = create_invitation(con, gid, u["id"])
     return {"id": gid, "status": "OPEN", "invite_url": invite_url(request, token)}
 
@@ -109,6 +111,8 @@ def update(gid: UUID, body: GroupPatch, u=ME, con=DB):
             raise HTTPException(422, "Дата вручения уже прошла")
         columns = ",".join(f"{k}=?" for k in changes)  # имена полей только из модели
         con.execute(f"UPDATE groups SET {columns}, draw_error=NULL, updated_at=? WHERE id=?", (*[str(v) for v in changes.values()], utcnow(), gid))
+        if {"budget_min", "budget_max", "currency"} & set(changes):
+            record(con, "budget_changed", gid, u["id"])
         if "exchange_date" in changes:
             con.execute("DELETE FROM reminders WHERE group_id=?", (gid,))
             con.execute("DELETE FROM votes WHERE group_id=?", (gid,))
@@ -127,6 +131,7 @@ def delete_group(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     if not deletable(g):
         raise HTTPException(409, "Идёт обмен подарками: удалить группу можно после дня вручения")
     others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
+    record(con, "group_deleted", gid, u["id"])
     con.execute("DELETE FROM groups WHERE id=?", (gid,))  # участники, письма, приглашения и чат удаляются каскадом
     if g["status"] == "OPEN":
         notify(bg, con, others, f"Группа «{g['name']}» удалена организатором")
@@ -143,12 +148,15 @@ def cancel(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     if g["status"] != "OPEN":
         raise HTTPException(409, "Отменить группу можно только до жеребьёвки")
     con.execute("UPDATE groups SET status='CANCELLED', updated_at=? WHERE id=?", (utcnow(), gid))
+    record(con, "group_cancelled", gid, u["id"])
     con.execute("UPDATE group_invitations SET revoked_at=? WHERE group_id=? AND revoked_at IS NULL", (utcnow(), gid))
     others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
     notify(bg, con, others, f"Группа «{g['name']}» отменена организатором")
     return {"ok": True}
 
 def drop_member(con, gid, uid):
+    revoke_own(con, gid, uid)
+    con.execute("DELETE FROM personal_exclusions WHERE group_id=? AND (user_id=? OR other_id=?)", (gid, uid, uid))
     con.execute("DELETE FROM exclusions WHERE group_id=? AND (a=? OR b=?)", (gid, uid, uid))
     con.execute("DELETE FROM votes WHERE group_id=? AND user_id=?", (gid, uid))
     con.execute("DELETE FROM group_members WHERE group_id=? AND user_id=?", (gid, uid))
@@ -166,6 +174,7 @@ def leave(gid: UUID, u=ME, con=DB):
         raise HTTPException(409, "Организатор не может выйти: можно отменить группу")
     require_open(g)
     drop_member(con, gid, u["id"])
+    record(con, "member_left", gid, u["id"])
     return {"ok": True}
 
 @router.delete("/{gid}/members/{user_id}")
@@ -180,5 +189,6 @@ def remove(gid: UUID, user_id: UUID, bg: BackgroundTasks, u=ME, con=DB):
     if not con.execute("SELECT 1 FROM group_members WHERE group_id=? AND user_id=?", (gid, user_id)).fetchone():
         raise HTTPException(404, "Участник не найден")
     drop_member(con, gid, user_id)
+    record(con, "member_removed", gid, u["id"])
     notify(bg, con, [user_id], f"Вас убрали из группы «{g['name']}»")
     return {"ok": True}
