@@ -94,3 +94,8 @@ def test_auto_draw_waits_for_evening():
 def test_service_endpoints_are_closed(api):
     assert api(None, "GET", "/cron").status_code == 403
     assert api(None, "POST", "/tg", json={}).status_code == 403
+
+def test_bad_token_does_not_crash(monkeypatch):
+    from app.bot import api
+    monkeypatch.setenv("BOT_TOKEN", "bad\ntoken")
+    assert api("getMe", {}) is None

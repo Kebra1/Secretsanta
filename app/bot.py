@@ -6,8 +6,9 @@ import httpx
 def api(method, body):
     try:
         return httpx.post(f"https://api.telegram.org/bot{os.environ['BOT_TOKEN']}/{method}", json=body, timeout=10)
-    except httpx.HTTPError:
-        return None  # сбой Telegram не должен ломать основной сценарий
+    except Exception as e:  # сбой Telegram не должен ломать приложение
+        print("telegram:", method, type(e).__name__)  # без текста: в нём может быть токен
+        return None
 
 def send(token, chat_id, text, markup=None):
     api("sendMessage", {"chat_id": chat_id, "text": text, **({"reply_markup": markup} if markup else {})})
@@ -22,7 +23,9 @@ def webhook_secret():
 def set_webhook():
     url = webapp_url()
     if os.getenv("BOT_TOKEN") and url and os.getenv("VERCEL_ENV") == "production":
-        api("setWebhook", {"url": url.rstrip("/") + "/api/tg", "secret_token": webhook_secret()})
+        r = api("setWebhook", {"url": url.rstrip("/") + "/api/tg", "secret_token": webhook_secret()})
+        if r is not None:
+            print("telegram: setWebhook", r.status_code)
 
 def handle(update):
     msg = update.get("message") or {}
