@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, BackgroundTasks
 from pydantic import BaseModel, Field
 from .deps import DB, ME, notify
 from .draw import DrawImpossible
-from .groups import member_group, require_owner, require_open, summary
+from .groups import deletable, member_group, require_owner, require_open, summary
 from .jobs import perform_draw, today
 
 router = APIRouter(prefix="/api")
@@ -21,6 +21,7 @@ def details(gid: UUID, u=ME, con=DB):
     incoming = con.execute("SELECT received FROM pairs WHERE group_id=? AND receiver=?", (gid, u["id"])).fetchone()
     votes = [r["user_id"] for r in con.execute("SELECT user_id FROM votes WHERE group_id=?", (gid,)).fetchall()]
     out = {**summary(g, len(members)), "role": g["role"], "is_owner": g["owner_id"] == u["id"], "draw_error": g["draw_error"],
+           "can_delete": g["owner_id"] == u["id"] and deletable(g),
            "members": members, "progress": {k: int(s[k]) for k in ("total", "bought", "received")},
            "recipient": None, "received": bool(incoming and incoming["received"]),
            "reveal": {"open": g["status"] != "OPEN" and g["status"] != "CANCELLED" and str(today()) >= g["exchange_date"],

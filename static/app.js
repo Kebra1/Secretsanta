@@ -99,11 +99,15 @@ function checkGroup(d, draw) {
 async function createScreen() {
   screen(home, el('h1', {}, 'Новая группа'), form(groupFields(), 'Создать группу', async d => { checkGroup(d); await openGroup((await api('/groups', 'POST', d)).id) }));
 }
+function deleteButton() {
+  return g.can_delete && btn('Удалить группу', async () => {
+    if (await ask(`Удалить группу «${g.name}» навсегда? Письма, пары и переписка удалятся у всех участников.`)) { await api('/groups/' + gid, 'DELETE'); await home() } }, 'ghost');
+}
 function settings() {
   const open = g.status === 'OPEN';
   const f = form(groupFields(g, !open), 'Сохранить', async d => { checkGroup(d, g.draw_date); await api('/groups/' + gid, 'PATCH', d); await load() });
   screen(load, el('h1', {}, 'Настройки группы'), !open && card('После жеребьёвки можно менять только название и дату вручения.'), f,
-    open && btn('Отменить группу', async () => { if (await ask('Отменить группу? Участники больше не смогут вступать.')) { await api(`/groups/${gid}/cancel`, 'POST'); await load() } }, 'ghost'));
+    open && btn('Отменить группу', async () => { if (await ask('Отменить группу? Участники больше не смогут вступать.')) { await api(`/groups/${gid}/cancel`, 'POST'); await load() } }, 'ghost'), deleteButton());
   nav.hidden = true;
 }
 
@@ -196,6 +200,7 @@ async function render() {
         form([select('Участник', 'a', people), select('Не дарит участнику (и наоборот)', 'b', people)], 'Добавить исключение', async d => { await api(`/groups/${gid}/exclusions`, 'POST', d); await load() }),
         btn('Запустить жеребьёвку', async () => { if (await ask('Провести жеребьёвку? После неё состав и бюджет закрепятся.')) { await api(`/groups/${gid}/draw`, 'POST'); tab = 'gift'; await load() } }, 'primary'));
     }
+    if (cancelled || g.status === 'COMPLETED') out.push(deleteButton());
     if (!g.is_owner && g.status === 'OPEN') out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
   } else {
     const r = g.recipient;

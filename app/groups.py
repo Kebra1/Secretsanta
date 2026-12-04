@@ -114,6 +114,24 @@ def update(gid: UUID, body: GroupPatch, u=ME, con=DB):
             con.execute("DELETE FROM votes WHERE group_id=?", (gid,))
     return {"ok": True}
 
+def deletable(g) -> bool:
+    """Идущий обмен не удаляется: иначе участники внезапно потеряют получателя и переписку."""
+    return g["status"] in ("OPEN", "CANCELLED", "COMPLETED") or today() > date.fromisoformat(g["exchange_date"])
+
+@router.delete("/{gid}")
+def delete_group(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
+    gid = str(gid)
+    con.lock_group(gid)
+    g = member_group(con, gid, u)
+    require_owner(g, u)
+    if not deletable(g):
+        raise HTTPException(409, "Идёт обмен подарками: удалить группу можно после дня вручения")
+    others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
+    con.execute("DELETE FROM groups WHERE id=?", (gid,))  # участники, письма, приглашения и чат удаляются каскадом
+    if g["status"] == "OPEN":
+        notify(bg, con, others, f"Группа «{g['name']}» удалена организатором")
+    return {"ok": True}
+
 @router.post("/{gid}/cancel")
 def cancel(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     gid = str(gid)

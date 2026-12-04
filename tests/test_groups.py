@@ -119,3 +119,27 @@ def test_database_constraints(user):
         sql(insert, (new_id(), gid, user(1).id))
     with pytest.raises(Exception):
         sql(insert, (new_id(), new_id(), user(1).id))
+
+@pytest.mark.parametrize("cancel", [False, True])
+def test_delete_group(user, cancel):
+    gid, token = group(user, 3)
+    user(2)("POST", f"/groups/{gid}/wishlist/me/items", json={"title": "x"})
+    if cancel:
+        user(1)("POST", f"/groups/{gid}/cancel")
+    assert user(2)("DELETE", f"/groups/{gid}").status_code == 403
+    assert user(9)("DELETE", f"/groups/{gid}").status_code == 404
+    assert user(1)("DELETE", f"/groups/{gid}").status_code == 200
+    assert user(2)("GET", "/groups").json() == []
+    assert user(4)("GET", f"/invitations/{token}").status_code == 404
+    for t in ("groups", "group_members", "group_invitations", "wishlists", "wishlist_items"):
+        assert sql(f"SELECT * FROM {t}") == []
+
+def test_delete_after_draw(user):
+    gid, _ = group(user, 3)
+    user(1)("POST", f"/groups/{gid}/draw")
+    user(1)("POST", f"/groups/{gid}/chat/recipient", json={"text": "хо"})
+    assert user(1)("GET", f"/groups/{gid}").json()["can_delete"] is False
+    assert user(1)("DELETE", f"/groups/{gid}").status_code == 409
+    sql("UPDATE groups SET exchange_date=?", (day(-1),))
+    assert user(1)("DELETE", f"/groups/{gid}").status_code == 200
+    assert sql("SELECT * FROM pairs") == [] and sql("SELECT * FROM messages") == []

@@ -31,7 +31,7 @@ FastAPI, фронт на обычном JS без сборки. Локально
 - Лимит частоты на вход и приглашения, лимит размера запроса, CORS закрыт по умолчанию.
 
 ## Группы и приглашения
-GET/POST /api/groups, GET/PATCH /api/groups/{id}, POST /api/groups/{id}/cancel,
+GET/POST /api/groups, GET/PATCH/DELETE /api/groups/{id}, POST /api/groups/{id}/cancel,
 DELETE /api/groups/{id}/membership/me, DELETE /api/groups/{id}/members/{user_id},
 GET/DELETE /api/groups/{id}/invitations/current, POST /api/groups/{id}/invitations,
 GET /api/invitations/{token}, POST /api/invitations/{token}/join.
