@@ -16,30 +16,30 @@ def draw_due(moment: datetime | None = None) -> date:
     return (moment - timedelta(hours=DRAW_HOUR)).date()
 
 def perform_draw(con, gid):
-    """Возвращает id участников или None, если жеребьёвка уже была."""
+    """Возвращает id участников или None, если группа уже не принимает жеребьёвку."""
     con.lock_group(gid)
-    if con.execute("SELECT drawn FROM groups WHERE id=?", (gid,)).fetchone()["drawn"]:
+    if con.execute("SELECT status FROM groups WHERE id=?", (gid,)).fetchone()["status"] != "OPEN":
         return None
-    ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))]
-    ex = [(r["a"], r["b"]) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,))]
+    ids = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=?", (gid,)).fetchall()]
+    ex = [(r["a"], r["b"]) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,)).fetchall()]
     for giver, receiver in draw(ids, ex).items():
         con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, giver, receiver))
-    con.execute("UPDATE groups SET drawn=1, draw_error=NULL WHERE id=?", (gid,))
+    con.execute("UPDATE groups SET status='DRAWN', draw_error=NULL WHERE id=?", (gid,))
     return ids
 
 def _notify(con, ids, text):
     token = os.getenv("BOT_TOKEN")
     for uid in ids if token else []:
-        row = con.execute("SELECT tg_id FROM users WHERE id=?", (uid,)).fetchone()
+        row = con.execute("SELECT telegram_id FROM users WHERE id=?", (uid,)).fetchone()
         if row:
-            send(token, row["tg_id"], text)
+            send(token, row["telegram_id"], text)
 
 def tick(now: date | None = None):
     due_date = now or draw_due()
     now = now or today()
     con = connect()
     try:
-        due = con.execute("SELECT id,owner_id,draw_error FROM groups WHERE drawn=0 AND draw_date<=?", (str(due_date),)).fetchall()
+        due = con.execute("SELECT id,owner_id,draw_error FROM groups WHERE status='OPEN' AND draw_date<=?", (str(due_date),)).fetchall()
         for g in due:
             try:
                 ids = perform_draw(con, g["id"])
@@ -51,11 +51,11 @@ def tick(now: date | None = None):
                 con.commit()
                 if g["draw_error"] != str(e):
                     _notify(con, [g["owner_id"]], f"Автожеребьёвка не прошла: {e}")
-        for g in con.execute("SELECT id,name,gift_date FROM groups WHERE drawn=1").fetchall():
-            days = (date.fromisoformat(g["gift_date"]) - now).days
-            if days in (0, 1, 3) and con.execute("INSERT INTO reminders VALUES(?,?) ON CONFLICT DO NOTHING", (g["id"], days)).rowcount:
+        for g in con.execute("SELECT id,name,exchange_date FROM groups WHERE status='DRAWN'").fetchall():
+            days = (date.fromisoformat(g["exchange_date"]) - now).days
+            if days in (0, 1, 3) and con.execute("INSERT INTO reminders(group_id,days) VALUES(?,?) ON CONFLICT DO NOTHING", (g["id"], days)).rowcount:
                 con.commit()
-                ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (g["id"],))]
+                ids = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=?", (g["id"],))]
                 when = {0: "сегодня", 1: "завтра", 3: "через 3 дня"}[days]
                 _notify(con, ids, f"⏰ «{g['name']}»: вручение подарков {when}!")
         con.commit()

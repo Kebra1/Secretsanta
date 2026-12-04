@@ -23,9 +23,6 @@ def webhook_secret():
 def set_webhook():
     url = webapp_url()
     if os.getenv("BOT_TOKEN") and url and os.getenv("VERCEL_ENV") == "production":
-        left, _, right = os.environ["BOT_TOKEN"].partition(":")
-        # только форма токена, без самого значения: помогает найти ошибку копирования
-        print(f"telegram: token check digits={left.isdigit()} id_len={len(left)} colon={bool(_)} secret_len={len(right)}")
         r = api("setWebhook", {"url": url.rstrip("/") + "/api/tg", "secret_token": webhook_secret()})
         if r is not None:
             print("telegram: setWebhook", r.status_code)

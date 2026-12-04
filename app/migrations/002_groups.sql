@@ -1,0 +1,32 @@
+CREATE TABLE groups(
+  id UUID PRIMARY KEY, name VARCHAR(100) NOT NULL, owner_id UUID NOT NULL REFERENCES users(id),
+  budget_min NUMERIC(12,2) NOT NULL, budget_max NUMERIC(12,2) NOT NULL, currency VARCHAR(3) NOT NULL,
+  draw_date DATE NOT NULL, exchange_date DATE NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','DRAWN','GIFT_EXCHANGE','COMPLETED','CANCELLED')),
+  revealed INTEGER NOT NULL DEFAULT 0, draw_error TEXT, created_at TIMESTAMPTZ NOT NULL, updated_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE group_members(
+  id UUID PRIMARY KEY, group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role VARCHAR(10) NOT NULL CHECK (role IN ('OWNER','MEMBER')), joined_at TIMESTAMPTZ NOT NULL,
+  stoplist VARCHAR(300) NOT NULL DEFAULT '', sizes VARCHAR(100) NOT NULL DEFAULT '', UNIQUE(group_id, user_id));
+CREATE INDEX members_user ON group_members(user_id);
+CREATE INDEX members_group ON group_members(group_id);
+CREATE TABLE group_invitations(
+  id UUID PRIMARY KEY, group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE, token_hash VARCHAR(64) NOT NULL UNIQUE,
+  created_by UUID REFERENCES users(id) ON DELETE SET NULL, expires_at BIGINT, revoked_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL);
+CREATE INDEX invitations_group ON group_invitations(group_id);
+CREATE UNIQUE INDEX invitations_one_active ON group_invitations(group_id) WHERE revoked_at IS NULL;
+CREATE TABLE wishes(
+  id BIGSERIAL PRIMARY KEY, group_id UUID NOT NULL, user_id UUID NOT NULL, title VARCHAR(100) NOT NULL, note VARCHAR(300), link VARCHAR(500),
+  FOREIGN KEY(group_id, user_id) REFERENCES group_members(group_id, user_id) ON DELETE CASCADE);
+CREATE TABLE exclusions(
+  group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE, a UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  b UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(group_id, a, b));
+CREATE TABLE pairs(
+  id BIGSERIAL PRIMARY KEY, group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+  giver UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, receiver UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  bought INTEGER NOT NULL DEFAULT 0, received INTEGER NOT NULL DEFAULT 0, UNIQUE(group_id, giver), UNIQUE(group_id, receiver));
+CREATE TABLE messages(
+  id BIGSERIAL PRIMARY KEY, pair_id BIGINT NOT NULL REFERENCES pairs(id) ON DELETE CASCADE, from_santa INTEGER NOT NULL,
+  text VARCHAR(1000) NOT NULL, at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE votes(group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE, user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE, PRIMARY KEY(group_id, user_id));
+CREATE TABLE reminders(group_id UUID NOT NULL REFERENCES groups(id) ON DELETE CASCADE, days INTEGER NOT NULL, PRIMARY KEY(group_id, days));
