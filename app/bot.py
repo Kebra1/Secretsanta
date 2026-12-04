@@ -26,6 +26,8 @@ def set_webhook():
         r = api("setWebhook", {"url": url.rstrip("/") + "/api/tg", "secret_token": webhook_secret()})
         if r is not None:
             print("telegram: setWebhook", r.status_code)
+        # постоянная кнопка «Открыть» рядом с полем ввода: запускает мини-апп без /start
+        api("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Открыть", "web_app": {"url": url}}})
 
 def handle(update):
     msg = update.get("message") or {}
