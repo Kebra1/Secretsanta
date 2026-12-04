@@ -24,8 +24,39 @@ function area(label, name, value, max, placeholder) {
   const t = el('textarea', {name, maxlength: max, rows: 3, placeholder}); t.value = value; return el('label', {}, label, t);
 }
 
+// «Не дарить» и размеры сохраняются сами; черновик не теряется при переходах и сбоях связи
+const drafts = new Map();
+let saving = Promise.resolve();
+function saveAbout(group, status) {
+  saving = saving.then(async () => {
+    const draft = drafts.get(group); if (!draft) return;
+    status.textContent = 'Сохраняем…';
+    try {
+      await api(`/groups/${group}/wishlist/me`, 'PATCH', draft);
+      if (drafts.get(group) === draft) drafts.delete(group);
+      status.textContent = '✓ Сохранено';
+    } catch (e) { status.textContent = 'Не сохранено: ' + e.message }
+  });
+  return saving;
+}
+function aboutForm(w) {
+  const group = w.group_id, value = {dont_gift: w.dont_gift, sizes: w.sizes, ...drafts.get(group)};
+  const status = el('p', {class: 'save-status', role: 'status'}, 'Сохраняется автоматически');
+  const text = area('Пожалуйста, не дарите', 'dont_gift', value.dont_gift, 1000, 'Например: парфюм, косметика, сувениры');
+  const sizes = field('Размеры', 'sizes', {value: value.sizes, optional: true, maxlength: 100, placeholder: 'Например: футболка M, обувь 42'});
+  let wait;
+  const read = () => ({dont_gift: text.querySelector('textarea').value, sizes: sizes.querySelector('input').value});
+  const now = () => { clearTimeout(wait); return saveAbout(group, status) };
+  const node = el('form', {onsubmit: e => { e.preventDefault(); drafts.set(group, read()); now() },
+    oninput: () => { drafts.set(group, read()); status.textContent = 'Печатаете…'; clearTimeout(wait); wait = setTimeout(now, 800) },
+    onchange: now}, text, sizes, status, el('button', {}, 'Сохранить'));
+  if (drafts.has(group)) saveAbout(group, status);
+  return node;
+}
+
 async function myWishlist(saved = '') {
   await guard(async () => {
+    await saving;
     const w = await api(wishApi() + '/me'), ro = !w.editable;
     const move = async (index, step) => { const ids = w.items.map(i => i.id); [ids[index], ids[index + step]] = [ids[index + step], ids[index]]; await api(wishApi() + '/me/order', 'PUT', {ids}); await myWishlist() };
     const list = w.items.map((item, n) => wishCard(item,
@@ -33,8 +64,7 @@ async function myWishlist(saved = '') {
       !ro && btn('Удалить', async () => { if (await ask(`Удалить «${item.title}»?`)) { await api(`${wishApi()}/me/items/${item.id}`, 'DELETE'); await myWishlist('Желание удалено') } }, 'ghost small'),
       !ro && n > 0 && btn('↑', () => move(n, -1), 'ghost small'), !ro && n < w.items.length - 1 && btn('↓', () => move(n, 1), 'ghost small')));
     const about = ro ? card(el('b', {}, 'Пожалуйста, не дарите'), el('p', {class: 'multiline'}, w.dont_gift || '—'), w.sizes && el('p', {}, 'Размеры: ' + w.sizes))
-      : form([area('Пожалуйста, не дарите', 'dont_gift', w.dont_gift, 1000, 'Например: парфюм, косметика, сувениры'), field('Размеры', 'sizes', {value: w.sizes, optional: true, maxlength: 100})], 'Сохранить',
-        async d => { await api(wishApi() + '/me', 'PATCH', d); await myWishlist('✓ Сохранено') });
+      : aboutForm(w);
     screen(g.status === 'CANCELLED' ? async () => { tab = 'tree'; await load() } : home,
       el('h1', {}, 'Моё письмо'), el('p', {class: 'on-red'}, w.group_name),
       saved && el('div', {class: 'card ok', role: 'status'}, saved), ro && card('Письмо теперь только для чтения.'),

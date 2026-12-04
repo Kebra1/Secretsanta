@@ -36,3 +36,13 @@ form button.ghost{background:none;color:var(--red);border-color:#a3121f55}button
 textarea{width:100%;font:inherit;border:1px solid #e5cfc9;border-radius:14px;padding:12px;background:#fff;color:var(--ink);resize:vertical}
 .multiline{white-space:pre-wrap;overflow-wrap:anywhere}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.actions button{width:auto;flex:0 0 auto;margin:0}
 .card.ok{background:#dcf2e6;color:#0e6a45;font-weight:800}.on-red{color:#fff;opacity:.85}
+.date{margin:10px 0}.date-label{display:block;color:var(--muted);font-size:13px;margin-bottom:5px}
+form button.date-value{width:100%;background:#fff;color:var(--ink);border:1px solid #e5cfc9;border-radius:14px;box-shadow:none;text-align:left;padding:12px;font-weight:800;margin:0}form button.date-value.empty{color:var(--muted);font-weight:400}
+.date-value.locked{padding:12px;border-radius:14px;background:#f0e8e5;color:var(--muted)}
+.date-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}form button.date-chip{width:auto;min-height:36px;padding:6px 12px;font-size:13px;margin:0;background:#f6e3dd;color:var(--red);box-shadow:none;border:0}form button.date-chip.on{background:var(--red);color:#fff}
+.calendar{margin-top:8px;border:1px solid #e5cfc9;border-radius:16px;padding:8px;background:#fff}.calendar[hidden]{display:none}
+.cal-head{display:flex;justify-content:space-between;align-items:center;color:var(--ink);text-transform:capitalize}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}.cal-week{font-size:11px;color:var(--muted);padding:4px 0}
+form .calendar button{width:100%;min-height:40px;height:40px;padding:0;margin:0;background:none;color:var(--ink);box-shadow:none;border:0;border-radius:12px;font-size:15px}
+form .calendar button.cal-nav{width:44px;font-size:24px;color:var(--red)}form .calendar button.cal-day.today{border:1px solid var(--red)}form .calendar button.cal-day.on{background:var(--red);color:#fff}form .calendar button:disabled{opacity:.25}
+.date-hint{font-size:12px;color:var(--muted);margin:0 0 6px}.save-status{font-size:13px;color:var(--muted);margin:4px 0}

@@ -50,6 +50,8 @@ async def guard(request: Request, call_next):
         return JSONResponse({"detail": "Сервис временно недоступен, попробуйте ещё раз"}, 503)
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+    else:  # Telegram не должен держать старую версию приложения после обновления
+        response.headers["Cache-Control"] = "no-cache"
     return response
 
 @app.exception_handler(RequestValidationError)

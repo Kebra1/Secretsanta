@@ -86,10 +86,11 @@ function groupFields(x = {}, locked = false) {
   const money = (label, name) => field(label, name, {type: 'number', value: x[name] || '', min: '0.01', step: '0.01', inputmode: 'decimal', ...lock});
   const cur = select('Валюта', 'currency', [['KZT', 'KZT ₸'], ['USD', 'USD $'], ['EUR', 'EUR €']], x.currency || 'KZT'); if (locked) cur.querySelector('select').disabled = true;
   return [field('Название группы', 'name', {value: x.name || '', maxlength: 100}), money('Бюджет от', 'budget_min'), money('Бюджет до', 'budget_max'), cur,
-    field('Дата жеребьёвки', 'draw_date', {type: 'date', value: x.draw_date || '', ...(x.draw_date ? {} : {min: todayISO()}), ...lock}),
-    field('Дата вручения', 'exchange_date', {type: 'date', value: x.exchange_date || '', ...(x.exchange_date ? {} : {min: todayISO()})})];
+    ...groupDates(x, locked)];
 }
 function checkGroup(d, draw) {
+  if (d.draw_date === '') throw new Error('Выберите дату жеребьёвки');
+  if (!d.exchange_date) throw new Error('Выберите дату, когда дарим подарки');
   if (d.name !== undefined && !d.name.trim()) throw new Error('Введите название группы');
   if (d.budget_min && +d.budget_max < +d.budget_min) throw new Error('Максимальный бюджет меньше минимального');
   if (d.draw_date && !draw && d.draw_date < todayISO()) throw new Error('Дата жеребьёвки уже прошла');
