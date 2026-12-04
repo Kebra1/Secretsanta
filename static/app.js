@@ -263,25 +263,37 @@ function giftTab() {
     assistant('gift'));
   return out;
 }
+// время из базы приходит в UTC: «2026-12-05 10:00:00» или с «+00»
+const clock = at => { const d = new Date(String(at).replace(' ', 'T').replace(/(\+00(:00)?|Z)?$/, 'Z')); return isNaN(d) ? '' : d.toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) };
 async function chat(side) {
   if (!g.recipient) return screen(home, el('h1', {}, 'Чаты'), info('Анонимная переписка', 'После жеребьёвки здесь можно писать своему Санте и тому, кому дарите вы. Имя Санты останется в секрете.'));
   const mySanta = side === 'santa';
-  const list = el('div', {class: 'chat'});
+  const list = el('div', {class: 'chat', role: 'log', 'aria-label': 'Сообщения'}), quick = el('div', {class: 'quick'});
+  const input = el('input', {name: 'text', required: '', maxlength: 1000, placeholder: 'Сообщение…', 'aria-label': 'Сообщение', autocomplete: 'off', enterkeyhint: 'send'});
+  const phrases = mySanta ? ['Привет, Санта! 👋', 'Спасибо! 🎄'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
+  const used = new Set();
+  const paintQuick = () => quick.replaceChildren(...phrases.filter(t => !used.has(t)).map(t => btn(t, () => { input.value = t; used.add(t); paintQuick(); input.focus() }, 'ghost small')));
   let seen = '';
   const refresh = async () => {
     const m = await api(`/groups/${gid}/chat/${side}`), now = JSON.stringify(m); if (now === seen) return; seen = now;
-    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, x.text))
-      : [el('p', {class: 'on-red empty'}, mySanta ? 'Сообщений пока нет. Можно намекнуть Санте о желаниях.' : 'Сообщений пока нет. Спросите про размер, цвет или вкусы.')]));
+    m.filter(x => x.mine).forEach(x => used.add(x.text)); paintQuick();  // отправленные подсказки больше не предлагаем
+    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, el('span', {}, x.text), el('time', {}, clock(x.at))))
+      : [el('p', {class: 'empty'}, mySanta ? 'Сообщений пока нет. Можно намекнуть Санте о желаниях.' : 'Сообщений пока нет. Спросите про размер, цвет или вкусы.')]));
+    requestAnimationFrame(() => list.scrollTop = list.scrollHeight);
   };
   await refresh();
-  const input = field('Сообщение', 'text', {maxlength: 1000, placeholder: 'Напишите здесь…', autocomplete: 'off'});
-  const phrases = mySanta ? ['Привет, Санта! 👋', 'Спасибо! 🎄'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
+  const composer = el('form', {class: 'composer', onsubmit: run(async () => {
+    const text = input.value.trim(); if (!text) return;
+    await api(`/groups/${gid}/chat/${side}`, 'POST', {text}); input.value = ''; await refresh() })},
+    input, el('button', {'aria-label': 'Отправить'}, '➤'));
   const sw = (key, text) => { const b = btn(text, () => go('chat', key), 'ghost small'); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
   screen(home, el('h1', {}, 'Чаты'), el('div', {class: 'switch'}, sw('santa', '🎅 Мой Санта'), sw('recipient', '🎁 Кому дарю')),
-    el('p', {class: 'on-red'}, mySanta ? 'Вам пишет ваш Тайный Санта. Кто это, пока секрет.' : `${g.recipient.name} не видит вашего имени.`), list,
-    el('div', {class: 'quick'}, phrases.map(t => btn(t, () => { const i = input.querySelector('input'); i.value = t; i.focus() }, 'ghost small'))),
-    form([input], 'Отправить', async d => { await api(`/groups/${gid}/chat/${side}`, 'POST', d); view.querySelector('[name=text]').value = ''; await refresh() }),
+    el('section', {class: 'messenger'},
+      el('header', {}, el('span', {class: 'avatar', 'aria-hidden': 'true'}, mySanta ? '🎅' : '🎁'),
+        el('div', {class: 'grow'}, el('b', {}, mySanta ? 'Ваш Тайный Санта' : g.recipient.name), el('small', {}, mySanta ? 'Кто это, пока секрет' : 'Не видит вашего имени'))),
+      list, quick, composer),
     mySanta && receivedButton());
+  list.scrollTop = list.scrollHeight;
   timer = setInterval(() => refresh().catch(() => {}), 4000);
 }
 
