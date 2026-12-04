@@ -15,7 +15,7 @@ async function api(path, method = 'GET', body) {
 function el(tag, attrs = {}, ...kids) {
   const n = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) k.startsWith('on') ? n[k] = v : n.setAttribute(k, v);
-  n.append(...kids.flat().filter(x => x !== null && x !== false)); return n;
+  n.append(...kids.flat().filter(x => x != null && x !== false && x !== '')); return n;
 }
 const run = fn => async e => { e?.preventDefault(); try { await fn(e) } catch (x) { alert(x.message) } };
 const btn = (text, fn, cls = '') => el('button', {type: 'button', class: cls, onclick: run(fn)}, text);
@@ -60,7 +60,7 @@ async function render() {
   const out = [btn('← Мои группы', home, 'ghost small'), el('h1', {}, g.name), el('p', {class: 'sub'}, `Бюджет ${g.budget} ₸ · вручение ${g.gift_date}`)];
   const p = g.progress;
   if (tab === 'tree') {
-    out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`], ['Участников', g.members.length]].map(([a, b]) => card(a, el('b', {}, String(b))))),
+    out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`], ['Людей', g.members.length]].map(([a, b]) => card(a, el('b', {}, String(b))))),
       card('Код приглашения: ', el('b', {}, g.code)), el('h2', {}, 'Участники'), card(g.members.map(m => m.name).join(', ')));
     if (g.is_owner && !g.drawn) {
       const pick = name => el('label', {}, 'Участник', el('select', {name}, g.members.map(m => el('option', {value: m.id}, m.name))));
