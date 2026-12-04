@@ -1,0 +1,2 @@
+ALTER TABLE wishes ADD COLUMN photo TEXT;
+ALTER TABLE wishes ADD COLUMN more_links VARCHAR(1100)

@@ -20,7 +20,7 @@ def sign(user=None, token=TOKEN, age=0, drop=(), **extra):
 @pytest.fixture(autouse=True)
 def env(tmp_path, monkeypatch):
     for k in ("DATABASE_URL", "POSTGRES_URL", "VERCEL", "BOT_TOKEN", "TELEGRAM_BOT_TOKEN", "BOT_USERNAME", "CRON_SECRET",
-              "INVITE_SECRET", "INVITE_TTL_DAYS", "DEV_AUTH", "TELEGRAM_AUTH_MAX_AGE", "TELEGRAM_APP_NAME"):
+              "INVITE_SECRET", "INVITE_TTL_DAYS", "DEV_AUTH", "TELEGRAM_AUTH_MAX_AGE", "TELEGRAM_APP_NAME", "GEMINI_API_KEY", "GEMINI_MODEL"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("DB_PATH", str(tmp_path / "t.db"))
     from app import db

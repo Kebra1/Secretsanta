@@ -1,7 +1,8 @@
 """Детали группы, вишлисты, жеребьёвка, анонимный чат, статусы и раскрытие пар."""
+from typing import Annotated
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from .deps import DB, ME, notify
 from .draw import DrawImpossible
 from .groups import member_group, require_owner, require_open, summary
@@ -12,8 +13,11 @@ AVATAR = "COALESCE(u.custom_avatar,u.photo_url) avatar"
 
 def wishlist(con, gid, uid):
     m = con.execute("SELECT stoplist,sizes FROM group_members WHERE group_id=? AND user_id=?", (gid, uid)).fetchone()
-    items = con.execute("SELECT id,title,note,link FROM wishes WHERE group_id=? AND user_id=? ORDER BY id", (gid, uid)).fetchall()
-    return {"stoplist": m["stoplist"], "sizes": m["sizes"], "items": [dict(i) for i in items]}
+    rows = con.execute("SELECT id,title,note,link,more_links,CASE WHEN photo IS NULL THEN 0 ELSE 1 END has_photo "
+                       "FROM wishes WHERE group_id=? AND user_id=? ORDER BY id", (gid, uid)).fetchall()
+    items = [{"id": r["id"], "title": r["title"], "note": r["note"], "has_photo": bool(r["has_photo"]),
+              "links": [x for x in [r["link"], *(r["more_links"] or "").split("\n")] if x]} for r in rows]
+    return {"stoplist": m["stoplist"], "sizes": m["sizes"], "items": items}
 
 @router.get("/groups/{gid}")
 def details(gid: UUID, u=ME, con=DB):
@@ -46,10 +50,14 @@ def active(con, gid, u):
         raise HTTPException(409, "Группа отменена")
     return g
 
+Link = Annotated[str, Field(max_length=500, pattern=r"^https?://\S+$")]
+
 class WishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     title: str = Field(min_length=1, max_length=100, pattern=r"\S")
     note: str = Field("", max_length=300)
-    link: str = Field("", max_length=500, pattern=r"^(https?://\S+)?$")
+    links: list[Link] = Field(default_factory=list, max_length=3)
+    photo: str | None = Field(None, max_length=160_000, pattern=r"^data:image/jpeg;base64,[A-Za-z0-9+/=]+$")
 
 class AboutIn(BaseModel):
     stoplist: str = Field("", max_length=300)
@@ -65,8 +73,22 @@ class MsgIn(BaseModel):
 @router.post("/groups/{gid}/wishes")
 def add_wish(gid: UUID, body: WishIn, u=ME, con=DB):
     active(con, str(gid), u)
-    con.execute("INSERT INTO wishes(group_id,user_id,title,note,link) VALUES(?,?,?,?,?)", (str(gid), u["id"], body.title.strip(), body.note, body.link))
+    if con.execute("SELECT COUNT(*) c FROM wishes WHERE group_id=? AND user_id=?", (str(gid), u["id"])).fetchone()["c"] >= 20:
+        raise HTTPException(409, "В письме может быть не больше 20 желаний")
+    links = body.links or [""]
+    con.execute("INSERT INTO wishes(group_id,user_id,title,note,link,more_links,photo) VALUES(?,?,?,?,?,?,?)",
+                (str(gid), u["id"], body.title.strip(), body.note, links[0], "\n".join(links[1:]), body.photo))
     return {"ok": True}
+
+@router.get("/wishes/{wid}/photo")
+def photo(wid: int, u=ME, con=DB):
+    # фото видят только автор желания и его Тайный Санта
+    row = con.execute("SELECT w.photo FROM wishes w WHERE w.id=? AND (w.user_id=? OR EXISTS("
+                      "SELECT 1 FROM pairs p WHERE p.group_id=w.group_id AND p.receiver=w.user_id AND p.giver=?))",
+                      (wid, u["id"], u["id"])).fetchone()
+    if not row or not row["photo"]:
+        raise HTTPException(404, "Фото не найдено")
+    return {"photo": row["photo"]}
 
 @router.delete("/wishes/{wid}")
 def del_wish(wid: int, u=ME, con=DB):

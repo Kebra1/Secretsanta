@@ -17,9 +17,30 @@ const run = fn => async e => {
 const btn = (text, fn, cls = '') => el('button', {type: 'button', class: cls, onclick: run(fn)}, text);
 const card = (...k) => el('div', {class: 'card'}, k.flat());
 const avatar = m => m.avatar ? el('img', {class: 'avatar', src: m.avatar, alt: '', referrerpolicy: 'no-referrer'}) : el('span', {class: 'avatar', 'aria-hidden': 'true'}, (m.name || m.display_name)[0]);
-const shrink = file => new Promise((ok, no) => { const i = new Image(); i.onload = () => { const c = el('canvas', {width: 128, height: 128}), s = Math.min(i.width, i.height);
-  c.getContext('2d').drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, 128, 128); URL.revokeObjectURL(i.src); ok(c.toDataURL('image/jpeg', .8)) };
+const loadImage = file => new Promise((ok, no) => { const i = new Image(); i.onload = () => { URL.revokeObjectURL(i.src); ok(i) };
   i.onerror = () => no(new Error('Не удалось открыть фото')); i.src = URL.createObjectURL(file) });
+async function shrink(file) {  // квадратный аватар
+  const i = await loadImage(file), c = el('canvas', {width: 128, height: 128}), s = Math.min(i.width, i.height);
+  c.getContext('2d').drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, 128, 128); return c.toDataURL('image/jpeg', .8);
+}
+async function compress(file) {  // фото желания: уменьшаем, пока не влезет в лимит сервера
+  const i = await loadImage(file);
+  for (let side = 900; side >= 300; side -= 150) {
+    const k = Math.min(1, side / Math.max(i.width, i.height)), c = el('canvas', {width: Math.round(i.width * k) || 1, height: Math.round(i.height * k) || 1});
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height);
+    const data = c.toDataURL('image/jpeg', .72); if (data.length <= 150000) return data;
+  }
+  throw new Error('Фото слишком большое, выберите другое');
+}
+const photos = new Map();
+function wishPhoto(id) {
+  const img = el('img', {class: 'wish-photo', alt: 'Фото желания'});
+  if (!photos.has(id)) photos.set(id, api(`/wishes/${id}/photo`).then(r => r.photo));
+  photos.get(id).then(src => img.src = src).catch(() => { photos.delete(id); img.remove() });
+  return img;
+}
+const host = link => { try { return new URL(link).hostname.replace(/^www\./, '') } catch { return 'Ссылка' } };
+const links = text => (text || '').split(/\s+/).filter(Boolean).map(l => /^https?:\/\//i.test(l) ? l.replace(/^https?/i, s => s.toLowerCase()) : 'https://' + l);
 function field(label, name, {type = 'text', value = '', optional = false, ...rest} = {}) {
   const input = el('input', {name, type, ...(optional ? {} : {required: ''}), ...rest}); input.value = value; return el('label', {}, label, input);
 }
@@ -142,10 +163,33 @@ function tree(lit, total) {
   return s;
 }
 function wishes(w, mine) {
-  const items = w.items.map(i => card(el('div', {class: 'row'}, el('div', {}, el('b', {}, i.title), i.note && el('p', {class: 'sub'}, i.note),
-    /^https?:\/\//.test(i.link) && el('a', {href: i.link, target: '_blank', rel: 'noopener noreferrer'}, 'Ссылка')),
-    mine && btn('Удалить', async () => { await api('/wishes/' + i.id, 'DELETE'); await load() }, 'ghost small'))));
+  const items = w.items.map(i => card(i.has_photo && wishPhoto(i.id), el('div', {class: 'row'}, el('div', {class: 'grow'}, el('b', {}, i.title), i.note && el('p', {class: 'sub'}, i.note),
+    el('div', {class: 'chips'}, i.links.filter(l => /^https?:\/\//.test(l)).map(l => el('a', {class: 'chip', href: l, target: '_blank', rel: 'noopener noreferrer'}, '🔗 ' + host(l))))),
+    mine && btn('Удалить', async () => { if (await ask('Удалить желание?')) { await api('/wishes/' + i.id, 'DELETE'); await load() } }, 'ghost small'))));
   return items.length ? items : [card('Пока пусто')];
+}
+function wishForm() {
+  const preview = el('img', {class: 'wish-photo', alt: 'Выбранное фото', hidden: ''});
+  const file = el('input', {type: 'file', accept: 'image/*'});
+  let photo = null;
+  file.onchange = run(async () => { photo = null; preview.hidden = true; if (!file.files[0]) return; photo = await compress(file.files[0]); preview.src = photo; preview.hidden = false });
+  const link = n => field(n ? 'Ещё ссылка' : 'Ссылка на товар', 'link' + n, {optional: true, inputmode: 'url', placeholder: 'https://…', maxlength: 500});
+  const more = el('div', {});
+  let count = 1;
+  const add = el('button', {type: 'button', class: 'ghost small', onclick: () => { more.append(link(count++)); if (count === 3) add.hidden = true }}, '+ ещё ссылка');
+  return form([field('Что хочу', 'title', {maxlength: 100}), field('Комментарий', 'note', {optional: true, maxlength: 300}),
+    el('label', {}, 'Фото', file), preview, link(0), more, add], 'Добавить желание', async d => {
+    await api(`/groups/${gid}/wishes`, 'POST', {title: d.title, note: d.note, links: links([d.link0, d.link1, d.link2].join(' ')), photo}); await load() });
+}
+function assistant(mode) {
+  const out = el('div', {class: 'answer', 'aria-live': 'polite'});
+  const text = el('input', {maxlength: 300, placeholder: mode === 'gift' ? 'Что ещё знаете о человеке?' : 'Например: люблю кофе, книги и футбол'});
+  const id = gid;
+  return card(el('h2', {}, '✨ ИИ-помощник'), el('p', {class: 'sub'}, mode === 'gift' ? 'Подскажет идеи подарка в рамках бюджета' : 'Поможет придумать, что попросить у Санты'),
+    text, btn(mode === 'gift' ? 'Подсказать подарок' : 'Подсказать желания', async () => {
+      out.textContent = 'Думаю… это займёт несколько секунд';
+      try { out.textContent = (await api(`/groups/${id}/ai`, 'POST', {mode, text: text.value})).answer } catch (e) { out.textContent = ''; throw e }
+    }), out);
 }
 async function openGroup(id) { gid = id; tab = 'tree'; loading(); await load() }
 async function load() { await guard(async () => { g = await api('/groups/' + gid); await render() }, load) }
@@ -180,13 +224,12 @@ async function render() {
     if (!g.is_owner && g.status === 'OPEN') out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
   } else if (tab === 'wish') {
     const w = g.my_wishlist;
-    out.push(el('h2', {}, 'Моё письмо Санте'), ...wishes(w, true),
-      form([field('Что хочу', 'title', {maxlength: 100}), field('Комментарий', 'note', {optional: true}), field('Ссылка', 'link', {type: 'url', optional: true})], 'Добавить желание', async d => { await api(`/groups/${gid}/wishes`, 'POST', d); await load() }),
+    out.push(el('h2', {}, 'Моё письмо Санте'), ...wishes(w, true), wishForm(), assistant('wish'),
       form([field('Что не дарить', 'stoplist', {value: w.stoplist, optional: true}), field('Размеры', 'sizes', {value: w.sizes, optional: true})], 'Сохранить', async d => { await api(`/groups/${gid}/about`, 'PUT', d); await load() }));
   } else {
     const r = g.recipient;
     if (!r) out.push(card('Получатель появится после жеребьёвки'));
-    else out.push(el('h2', {}, 'Вы дарите: ' + r.name), ...wishes(r.wishlist), card('Не дарить: ' + (r.wishlist.stoplist || '—')), card('Размеры: ' + (r.wishlist.sizes || '—')),
+    else out.push(el('h2', {}, 'Вы дарите: ' + r.name), ...wishes(r.wishlist), assistant('gift'), card('Не дарить: ' + (r.wishlist.stoplist || '—')), card('Размеры: ' + (r.wishlist.sizes || '—')),
       r.bought ? card('✓ Подарок куплен') : btn('Подарок куплен', async () => { await api(`/groups/${gid}/bought`, 'POST'); await load() }),
       btn('Написать анонимно', () => chat('recipient'), 'ghost'),
       g.received ? card('✓ Вы получили свой подарок') : btn('Я получил подарок', async () => { if (await ask('Подарок уже у вас?')) { await api(`/groups/${gid}/received`, 'POST'); await load() } }, 'ghost'));

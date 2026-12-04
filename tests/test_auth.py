@@ -81,7 +81,7 @@ def test_bad_requests(real):
     assert login(real, sign(token="1:x")).status_code == 401
     assert login(real, "dev:1").status_code == 401  # режим разработки выключен
     assert real.post("/api/auth/telegram", json={"init_data": "x", "telegram_id": 5}).status_code == 422
-    assert real.post("/api/auth/telegram", content=b"x" * 200_000).status_code == 413
+    assert real.post("/api/auth/telegram", content=b"x" * 300_000).status_code == 413
     codes = [login(real, "bad").status_code for _ in range(40)]
     assert 429 in codes
 

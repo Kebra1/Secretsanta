@@ -29,3 +29,7 @@ button.group{display:flex;flex-direction:column;gap:6px;text-align:left;height:a
 .chat{display:flex;flex-direction:column;gap:8px}.stats{grid-template-columns:repeat(2,1fr)}input:disabled,select:disabled{opacity:.6}
 .loader{display:flex;flex-direction:column;align-items:center;gap:14px;padding-top:30vh}.spin{width:38px;height:38px;border-radius:50%;border:4px solid #fff4;border-top-color:#fff;animation:spin 1s linear infinite}
 @keyframes spin{to{transform:rotate(1turn)}}body.busy button{opacity:.65;pointer-events:none}
+.wish-photo{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:16px;margin-bottom:10px}.wish-photo[hidden]{display:none}
+.grow{flex:1;min-width:0;overflow-wrap:anywhere}.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.chip{background:#f6e3dd;color:var(--red);border-radius:12px;padding:6px 12px;font-weight:800;font-size:13px;text-decoration:none}
+.answer{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}.answer:empty{display:none}.card h2{color:var(--red);margin:0 0 4px}
+form button.ghost{background:none;color:var(--red);border-color:#a3121f55}button[hidden]{display:none!important}
