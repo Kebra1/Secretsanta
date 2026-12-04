@@ -1,5 +1,5 @@
 # Тайный Санта — Telegram Mini App
-FastAPI + SQLite, фронт без сборки.
+FastAPI, фронт без сборки. Локально SQLite, на Vercel Postgres.
 
 ## Локальный запуск
     pip install -r requirements.txt
@@ -9,9 +9,11 @@ FastAPI + SQLite, фронт без сборки.
 ## Тесты
     python -m pytest
 
-## Продакшен
-Задайте BOT_TOKEN в переменных окружения. DEV_AUTH не задавайте.
-База SQLite должна лежать на постоянном диске (DB_PATH).
+## Деплой на Vercel
+1. Add New → Project → импортировать этот репозиторий.
+2. Storage → подключить Postgres (Neon). Появится DATABASE_URL.
+3. Settings → Environment Variables: BOT_TOKEN, BOT_USERNAME (без @), CRON_SECRET (любая длинная случайная строка).
+4. Redeploy. Webhook бота настраивается сам при запуске в production.
 
 ## Ещё не сделано
-Деплой, ИИ-подсказка подарка, KZ/EN, фото-благодарность дарителю.
+ИИ-подсказка подарка, KZ/EN, фото-благодарность дарителю.

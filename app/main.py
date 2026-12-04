@@ -1,4 +1,4 @@
-import asyncio, os, secrets
+import asyncio, os, secrets, time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -10,7 +10,7 @@ from .auth import verify_init_data
 from .db import connect
 from .draw import draw, DrawImpossible
 from .jobs import perform_draw, tick, today
-from .bot import poll, send
+from .bot import poll, send, handle, set_webhook, webhook_secret
 
 @asynccontextmanager
 async def lifespan(_):
@@ -21,9 +21,13 @@ async def lifespan(_):
             except Exception as e:
                 print("scheduler:", type(e).__name__)
             await asyncio.sleep(60)
-    tasks = [asyncio.create_task(scheduler())]
-    if os.getenv("BOT_TOKEN"):
-        tasks.append(asyncio.create_task(poll()))
+    tasks = []
+    if os.getenv("VERCEL"):
+        await asyncio.to_thread(set_webhook)
+    else:
+        tasks.append(asyncio.create_task(scheduler()))
+        if os.getenv("BOT_TOKEN"):
+            tasks.append(asyncio.create_task(poll()))
     yield
     for t in tasks:
         t.cancel()
@@ -39,7 +43,7 @@ def db():
         con.close()
 
 def me(x_init_data: str = Header(""), x_dev_user: str = Header(""), con=Depends(db, scope="function")):
-    if os.getenv("DEV_AUTH") == "1" and x_dev_user.isdigit():
+    if os.getenv("DEV_AUTH") == "1" and not os.getenv("VERCEL") and x_dev_user.isdigit():
         names = ["Алия", "Данияр", "Сапар", "Мадина", "Арман", "Диана"]
         u = {"id": int(x_dev_user), "first_name": names[int(x_dev_user) % 6]}
     else:
@@ -99,8 +103,32 @@ class PairIn(BaseModel):
 class MsgIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
 
+_last_tick = 0.0
+
+def lazy_tick():
+    global _last_tick
+    if time.monotonic() - _last_tick > 60:
+        _last_tick = time.monotonic()
+        tick()
+
+@app.post("/api/tg")
+def telegram_webhook(update: dict, x_telegram_bot_api_secret_token: str = Header("")):
+    if not os.getenv("BOT_TOKEN") or not secrets.compare_digest(x_telegram_bot_api_secret_token.encode(), webhook_secret().encode()):
+        raise HTTPException(403, "Нет доступа")
+    handle(update)
+    return {"ok": True}
+
+@app.get("/api/cron")
+def cron(authorization: str = Header("")):
+    secret = os.getenv("CRON_SECRET", "")
+    if not secret or not secrets.compare_digest(authorization.encode(), f"Bearer {secret}".encode()):
+        raise HTTPException(403, "Нет доступа")
+    tick()
+    return {"ok": True}
+
 @app.get("/api/me")
-def get_me(u=ME, con=DB):
+def get_me(bg: BackgroundTasks, u=ME, con=DB):
+    bg.add_task(lazy_tick)  # подстраховка: на бесплатном Vercel cron запускается раз в день
     rows = con.execute("SELECT g.id,g.name,g.drawn FROM groups g JOIN members m ON m.group_id=g.id WHERE m.user_id=?", (u["id"],))
     return {"id": u["id"], "name": u["name"], "avatar": u["avatar"], "bot": os.getenv("BOT_USERNAME", ""), "groups": [dict(r) for r in rows]}
 
@@ -137,8 +165,8 @@ def create_group(body: GroupIn, u=ME, con=DB):
     if body.gift_date < body.draw_date:
         raise HTTPException(422, "Вручение не может быть раньше жеребьёвки")
     code = secrets.token_urlsafe(6)
-    gid = con.execute("INSERT INTO groups(code,name,budget,draw_date,gift_date,owner_id) VALUES(?,?,?,?,?,?)",
-                      (code, body.name, body.budget, str(body.draw_date), str(body.gift_date), u["id"])).lastrowid
+    gid = con.execute("INSERT INTO groups(code,name,budget,draw_date,gift_date,owner_id) VALUES(?,?,?,?,?,?) RETURNING id",
+                      (code, body.name, body.budget, str(body.draw_date), str(body.gift_date), u["id"])).fetchone()["id"]
     con.execute("INSERT INTO members(group_id,user_id) VALUES(?,?)", (gid, u["id"]))
     return {"id": gid, "code": code}
 
@@ -147,6 +175,8 @@ def join(code: str, u=ME, con=DB):
     g = con.execute("SELECT * FROM groups WHERE code=?", (code,)).fetchone()
     if not g:
         raise HTTPException(404, "Неверный код приглашения")
+    con.lock_group(g["id"])  # чтобы никто не вступил во время жеребьёвки
+    g = con.execute("SELECT * FROM groups WHERE id=?", (g["id"],)).fetchone()
     member = con.execute("SELECT 1 FROM members WHERE group_id=? AND user_id=?", (g["id"], u["id"])).fetchone()
     if not member:
         if g["drawn"]:
@@ -199,7 +229,7 @@ def exclude(gid: int, body: PairIn, u=ME, con=DB):
     ids = {r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))}
     if body.a == body.b or not {body.a, body.b} <= ids or g["drawn"]:
         raise HTTPException(422, "Нельзя добавить такое исключение")
-    con.execute("INSERT OR IGNORE INTO exclusions VALUES(?,?,?)", (gid, min(body.a, body.b), max(body.a, body.b)))
+    con.execute("INSERT INTO exclusions VALUES(?,?,?) ON CONFLICT DO NOTHING", (gid, min(body.a, body.b), max(body.a, body.b)))
     return {"ok": True}
 
 @app.post("/api/groups/{gid}/draw")
@@ -271,7 +301,7 @@ def vote_reveal(gid: int, bg: BackgroundTasks, u=ME, con=DB):
     g = group_for(con, gid, u)
     if not g["drawn"] or str(today()) < g["gift_date"]:
         raise HTTPException(409, "Раскрыть пары можно только в день вручения")
-    con.execute("INSERT OR IGNORE INTO votes VALUES(?,?)", (gid, u["id"]))
+    con.execute("INSERT INTO votes VALUES(?,?) ON CONFLICT DO NOTHING", (gid, u["id"]))
     ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))]
     count = con.execute("SELECT COUNT(*) c FROM votes WHERE group_id=?", (gid,)).fetchone()["c"]
     if count > len(ids) // 2 and not g["revealed"]:

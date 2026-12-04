@@ -17,8 +17,7 @@ def draw_due(moment: datetime | None = None) -> date:
 
 def perform_draw(con, gid):
     """Возвращает id участников или None, если жеребьёвка уже была."""
-    if not con.in_transaction:
-        con.execute("BEGIN IMMEDIATE")
+    con.lock_group(gid)
     if con.execute("SELECT drawn FROM groups WHERE id=?", (gid,)).fetchone()["drawn"]:
         return None
     ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (gid,))]
@@ -54,7 +53,7 @@ def tick(now: date | None = None):
                     _notify(con, [g["owner_id"]], f"Автожеребьёвка не прошла: {e}")
         for g in con.execute("SELECT id,name,gift_date FROM groups WHERE drawn=1").fetchall():
             days = (date.fromisoformat(g["gift_date"]) - now).days
-            if days in (0, 1, 3) and con.execute("INSERT OR IGNORE INTO reminders VALUES(?,?)", (g["id"], days)).rowcount:
+            if days in (0, 1, 3) and con.execute("INSERT INTO reminders VALUES(?,?) ON CONFLICT DO NOTHING", (g["id"], days)).rowcount:
                 con.commit()
                 ids = [r["user_id"] for r in con.execute("SELECT user_id FROM members WHERE group_id=?", (g["id"],))]
                 when = {0: "сегодня", 1: "завтра", 3: "через 3 дня"}[days]

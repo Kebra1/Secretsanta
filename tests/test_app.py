@@ -90,3 +90,7 @@ def test_auto_draw_waits_for_evening():
     from datetime import date, datetime
     assert draw_due(datetime(2026, 12, 10, 19, 59)) == date(2026, 12, 9)
     assert draw_due(datetime(2026, 12, 10, 20, 0)) == date(2026, 12, 10)
+
+def test_service_endpoints_are_closed(api):
+    assert api(None, "GET", "/cron").status_code == 403
+    assert api(None, "POST", "/tg", json={}).status_code == 403
