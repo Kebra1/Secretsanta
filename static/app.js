@@ -80,7 +80,7 @@ async function render() {
     out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`], ['Людей', g.members.length]].map(([a, b]) => card(a, el('b', {}, String(b))))),
       card(el('div', {class: 'row'}, el('div', {}, 'Код приглашения', el('p', {}, el('b', {}, g.code))), btn('Пригласить', invite, 'small'))),
       el('h2', {}, 'Участники'), card(g.members.map(m => el('div', {class: 'left', style: 'padding:4px 0'}, avatar(m), m.name))));
-    if (!g.drawn) out.push(card(`Жеребьёвка пройдёт автоматически ${day(g.draw_date)}`, g.draw_error && el('p', {}, g.draw_error)));
+    if (!g.drawn) out.push(card(`Жеребьёвка пройдёт автоматически ${day(g.draw_date)} в 20:00`, g.draw_error && el('p', {}, g.draw_error)));
     const rv = g.reveal;
     if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, `🎅 ${x.giver}  →  🎁 ${x.receiver}`)));
     else if (rv.open) out.push(card(`Раскрыть, кто кому дарил? Голосов: ${rv.votes} из ${rv.need}`),

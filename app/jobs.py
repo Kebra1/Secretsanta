@@ -8,6 +8,13 @@ from .draw import draw, DrawImpossible
 def today() -> date:
     return datetime.now(timezone(timedelta(hours=5))).date()  # Казахстан, UTC+5
 
+DRAW_HOUR = 20  # автожеребьёвка вечером, чтобы все успели вступить
+
+def draw_due(moment: datetime | None = None) -> date:
+    """Последняя дата жеребьёвки, для которой уже пора запускаться."""
+    moment = moment or datetime.now(timezone(timedelta(hours=5)))
+    return (moment - timedelta(hours=DRAW_HOUR)).date()
+
 def perform_draw(con, gid):
     """Возвращает id участников или None, если жеребьёвка уже была."""
     if not con.in_transaction:
@@ -29,10 +36,11 @@ def _notify(con, ids, text):
             send(token, row["tg_id"], text)
 
 def tick(now: date | None = None):
+    due_date = now or draw_due()
     now = now or today()
     con = connect()
     try:
-        due = con.execute("SELECT id,owner_id,draw_error FROM groups WHERE drawn=0 AND draw_date<=?", (str(now),)).fetchall()
+        due = con.execute("SELECT id,owner_id,draw_error FROM groups WHERE drawn=0 AND draw_date<=?", (str(due_date),)).fetchall()
         for g in due:
             try:
                 ids = perform_draw(con, g["id"])

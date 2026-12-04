@@ -84,3 +84,9 @@ def test_reveal_too_early_and_profile(api):
     assert api(1, "PUT", "/me", json={"name": "Новое"}).status_code == 200
     assert api(1, "GET", "/me").json()["name"] == "Новое"
     assert api(1, "PUT", "/me", json={"name": "x", "avatar": "javascript:alert(1)"}).status_code == 422
+
+def test_auto_draw_waits_for_evening():
+    from app.jobs import draw_due
+    from datetime import date, datetime
+    assert draw_due(datetime(2026, 12, 10, 19, 59)) == date(2026, 12, 9)
+    assert draw_due(datetime(2026, 12, 10, 20, 0)) == date(2026, 12, 10)
