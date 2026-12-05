@@ -84,16 +84,17 @@ def delete_me(bg: BackgroundTasks, u=ME, con=DB):
     for p in con.execute("SELECT group_id,receiver FROM pairs WHERE giver=?", (me,)).fetchall():
         gid, r = p["group_id"], p["receiver"]
         con.lock_group(gid)
+        name = con.execute("SELECT name FROM groups WHERE id=?", (gid,)).fetchone()["name"]
         g = con.execute("SELECT giver FROM pairs WHERE group_id=? AND receiver=?", (gid, me)).fetchone()["giver"]
         left = [x["user_id"] for x in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, me)).fetchall()]
         ex = exclusion_pairs(con, gid)
         con.execute("DELETE FROM pairs WHERE group_id=? AND (giver=? OR receiver=?)", (gid, me, me))
         if g != r and frozenset((g, r)) not in {frozenset(e) for e in ex}:
             con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, g, r))
-            notify(bg, con, [g], "Участник удалил аккаунт: у вас изменился получатель подарка. Откройте приложение.")
+            notify(bg, con, [g], f"«{name}»: участник удалил аккаунт, у вас изменился получатель подарка. Откройте приложение.")
         else:  # цепочку не склеить: новая жеребьёвка для группы
             con.execute("DELETE FROM pairs WHERE group_id=?", (gid,))
-            notify(bg, con, left, "Участник удалил аккаунт: в вашей группе пары нужно распределить заново. Проверьте приложение.")
+            notify(bg, con, left, f"«{name}»: участник удалил аккаунт, пары нужно распределить заново. Проверьте приложение.")
             try:
                 for a, b in draw(left, ex).items():
                     con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, a, b))

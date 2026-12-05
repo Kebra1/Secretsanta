@@ -71,6 +71,7 @@ const daysLeft = d => Math.round((new Date(d) - new Date(todayISO())) / 86400e3)
 const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c;
 const countdown = d => { const n = daysLeft(d); return n > 0 ? `До вручения ${n} ${plural(n, 'день', 'дня', 'дней')}` : n === 0 ? 'Вручение сегодня!' : 'День вручения прошёл' };
 async function go(next, side) {
+  if (next === 'chat' && !side && g) side = ['santa', 'recipient', 'group'].find(k => g.unread[k]);  // открываем там, где есть новое
   tab = next; if (side) chatSide = side;
   if (!g || g.id !== gid) { await load(); return window.scrollTo(0, 0) }
   await guard(() => render(true), load); window.scrollTo(0, 0); revalidate();
@@ -88,7 +89,7 @@ async function revalidate() {
 }
 function prefetch() {  // заранее загружаем то, что понадобится на соседних вкладках
   const path = '/groups/' + gid;
-  [path + '/wishlist/me', ...(g.recipient ? [path + '/chat/santa', path + '/chat/recipient'] : [])].forEach(p => read(p, true).catch(() => {}));
+  [path + '/wishlist/me', path + '/chat/group', ...(g.recipient ? [path + '/chat/santa', path + '/chat/recipient'] : [])].forEach(p => read(p, true).catch(() => {}));
 }
 const loading = (text = 'Загружаем…') => view.replaceChildren(el('div', {class: 'loader', role: 'status'}, el('div', {class: 'spin'}), text));
 function problem(title, text, retry) { nav.hidden = true; screen(null, el('h1', {}, title), card(text), retry && btn('Попробовать ещё раз', retry, 'primary')) }
@@ -98,23 +99,45 @@ async function guard(fn, retry) { try { await fn() } catch (x) { if (auth.state 
 // ---------- мои группы ----------
 async function home() {
   gid = null; nav.hidden = true; const known = cache.get('/groups'); if (!known) loading();
+  let news = cache.get('/notifications') || [];
   const paint = groups => {
-    const u = auth.user;
+    const u = auth.user, total = news.reduce((n, x) => n + x.count, 0), fresh = id => news.filter(x => x.group_id === id).reduce((n, x) => n + x.count, 0);
     screen(null,
-      el('div', {class: 'row'}, el('h1', {}, 'Мои группы'), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
+      el('div', {class: 'row'}, el('h1', {class: 'grow'}, 'Мои группы'),
+        el('button', {type: 'button', class: 'ghost small bell', 'aria-label': total ? `Уведомления: непрочитанных ${total}` : 'Уведомления', onclick: run(notices)}, count(total)), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
       el('img', {class: 'scene', src: 'img/scene.webp', alt: 'Санта расставляет подарки под ёлкой', width: 780, height: 714}),
       groups.length ? groups.map(x => el('button', {type: 'button', class: 'card group', onclick: run(() => openGroup(x.id))},
-        el('div', {class: 'row'}, el('b', {}, x.name), badge(STATUS[x.status], x.status)), el('span', {class: 'sub'}, `${budget(x)} · участников: ${x.participants}`)))
+        el('div', {class: 'row'}, el('b', {class: 'grow'}, x.name), count(fresh(x.id)), badge(STATUS[x.status], x.status)), el('span', {class: 'sub'}, `${budget(x)} · участников: ${x.participants}`)))
         : [el('h2', {class: 'brand'}, 'Qūpia Santa'), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
           el('ol', {class: 'how'}, ['Создайте группу или откройте ссылку-приглашение от друга', 'Напишите письмо Санте: что хотите получить',
             'После жеребьёвки узнаете, кому дарите. Имена остаются в секрете'].map(t => el('li', {}, t))))],
       btn('Создать группу', createScreen, 'primary', 'plus'));
   };
   await guard(async () => {
-    if (!known) return paint(await read('/groups'));
-    paint(known); const at = shows;
-    api('/groups').then(fresh => { cache.set('/groups', fresh); if (at === shows && !same(fresh, known)) paint(fresh) }).catch(() => { if (at === shows) { cache.delete('/groups'); home() } });
+    let groups = known || await read('/groups');
+    paint(groups);
+    let at = shows;
+    const update = async () => {
+      const [list, unseen] = await Promise.all([api('/groups'), api('/notifications')]);
+      if (at !== shows) return;
+      cache.set('/groups', list); cache.set('/notifications', unseen);
+      if (!same(list, groups) || !same(unseen, news)) { groups = list; news = unseen; paint(groups); at = shows; poll() }
+    };
+    const poll = () => { clearInterval(timer); timer = setInterval(() => update().catch(() => {}), 10000) };
+    poll(); update().catch(() => { if (at === shows) { cache.delete('/groups'); if (known) home() } });
   }, home);
+}
+const count = n => n > 0 && el('span', {class: 'count-pill'}, n > 99 ? '99+' : n);
+const WHERE = {group: 'общий чат', santa: 'чат с вашим Сантой', recipient: 'чат с получателем'};
+async function notices() {
+  loading();
+  await guard(async () => {
+    const news = await read('/notifications');
+    screen(home, el('h1', {}, 'Уведомления'), news.length ? news.map(x => el('button', {type: 'button', class: 'card group', onclick: run(() => openGroup(x.group_id, 'chat', x.channel))},
+      el('div', {class: 'row'}, el('b', {class: 'grow'}, x.group_name), count(x.count)),
+      el('span', {class: 'sub'}, `${WHERE[x.channel]} · ${clock(x.at)}`), el('span', {class: 'preview'}, `${x.from}: ${x.text}`)))
+      : info('Всё прочитано', 'Здесь появятся новые сообщения из ваших групп.'));
+  }, notices);
 }
 async function profile() {
   const f = form([field('Ваше имя', 'name', {value: auth.user.display_name, maxlength: 40}), el('label', {}, 'Аватар', el('input', {name: 'photo', type: 'file', accept: 'image/*'}))], 'Сохранить профиль', async d => {
@@ -219,20 +242,24 @@ function assistant(mode) {
       try { out.textContent = (await api(`/groups/${id}/ai`, 'POST', {mode, text: text.value})).answer } catch (e) { out.textContent = ''; throw e }
     }, 'primary', 'spark'), out);
 }
-async function openGroup(id) { gid = id; tab = 'tree'; chatSide = 'santa'; loading(); await load(); window.scrollTo(0, 0); if (g?.id === id) prefetch() }
+async function openGroup(id, to = 'tree', side = 'group') { gid = id; tab = to; chatSide = side; loading(); await load(); window.scrollTo(0, 0); if (g?.id === id) prefetch() }
 async function load() { await guard(async () => { g = await read('/groups/' + gid); await render() }, load) }
 const TABS = [['tree', 'home', 'Главная'], ['people', 'people', 'Группа'], ['wish', 'wish', 'Хочу'], ['gift', 'gift', 'Дарю'], ['chat', 'chat', 'Чаты']];
 async function render(soft) {
   const cancelled = g.status === 'CANCELLED';
   nav.hidden = cancelled; if (cancelled && tab !== 'wish') tab = 'tree';
-  nav.replaceChildren(...TABS.map(([k, icon, label]) => {
-    const b = el('button', {type: 'button', onclick: run(() => go(k))}, el('span', {class: 'icon ic-' + icon, 'aria-hidden': 'true'}), el('span', {}, label));
-    if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
+  paintNav();
   if (tab === 'wish') return myWishlist('', soft);
   if (tab === 'chat') return chat(chatSide, soft);
   if (tab === 'people') return screen(home, peopleTab());
   if (tab === 'gift') return screen(home, giftTab());
   screen(home, await mainTab(soft));
+}
+function paintNav() {
+  nav.replaceChildren(...TABS.map(([k, icon, label]) => {
+    const b = el('button', {type: 'button', onclick: run(() => go(k))}, el('span', {class: 'icon ic-' + icon, 'aria-hidden': 'true'}), el('span', {}, label),
+      k === 'chat' && count(Object.values(g.unread).reduce((a, n) => a + n, 0)));
+    if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
 }
 const head = text => el('div', {class: 'row'}, el('h1', {}, text),
   g.is_owner && g.status !== 'CANCELLED' && g.status !== 'COMPLETED' && el('button', {type: 'button', class: 'ghost small gear', 'aria-label': 'Настройки группы', onclick: run(settings)}));
@@ -266,7 +293,8 @@ async function mainTab(soft) {
 }
 function peopleTab() {
   const open = g.status === 'OPEN', nm = id => g.members.find(m => m.id === id)?.name;
-  const out = [head('Группа'), el('p', {class: 'on-red'}, g.name), open && btn('Пригласить друзей', inviteScreen, 'primary', 'plus'),
+  const talk = btn('Общий чат группы', () => go('chat', 'group'), '', 'chat'); talk.append(count(g.unread.group) || '');
+  const out = [head('Группа'), el('p', {class: 'on-red'}, g.name), open && btn('Пригласить друзей', inviteScreen, 'primary', 'plus'), g.status !== 'CANCELLED' && talk,
     el('h2', {}, `Участники · ${g.members.length}`), card(g.members.map(m => el('div', {class: 'row member'},
       el('div', {class: 'left'}, avatar(m), m.name, m.id === auth.user.id && el('span', {class: 'sub'}, '(вы)'), m.role === 'OWNER' && badge('Организатор')),
       g.is_owner && open && m.role !== 'OWNER' && btn('Убрать', async () => { if (await ask(`Убрать участника ${m.name}?`)) { await api(`/groups/${gid}/members/${m.id}`, 'DELETE'); await load() } }, 'ghost small'))))];
@@ -274,13 +302,13 @@ function peopleTab() {
     const people = g.members.map(m => [m.id, m.name]);
     out.push(el('h2', {}, 'Кто не дарит друг другу'), card(el('p', {class: 'sub'}, 'Например, пары или соседи по комнате. Необязательно.')),
       ...g.exclusions.map(x => card(el('div', {class: 'row'}, `${nm(x.a)} и ${nm(x.b)}`, btn('Убрать', async () => { await api(`/groups/${gid}/exclusions/${x.a}/${x.b}`, 'DELETE'); await load() }, 'ghost small')))),
-      form([select('Первый участник', 'a', people), select('Второй участник', 'b', people, people[1][0])], 'Добавить исключение', async d => { await api(`/groups/${gid}/exclusions`, 'POST', d); await load() }));
+      form([select('Первый участник', 'a', people), select('Второй участник', 'b', people, people[1][0])], 'Не ставить их в пару', async d => { await api(`/groups/${gid}/exclusions`, 'POST', d); await load() }));
   }
   if (!g.is_owner && open && g.members.length > 2) {
     const free = g.members.filter(m => m.id !== auth.user.id && !g.my_exclusions.includes(m.id)).map(m => [m.id, m.name]);
-    out.push(el('h2', {}, 'Мои исключения'), card(el('p', {class: 'sub'}, 'С кем не хотите оказаться в паре (до 2 человек). Видите только вы.')),
+    out.push(el('h2', {}, 'Не ставить в пару'), card(el('p', {class: 'sub'}, 'Выберите до 2 человек: жеребьёвка не соединит вас с ними. Они остаются в группе. Видите только вы.')),
       ...g.my_exclusions.map(id => card(el('div', {class: 'row'}, nm(id), btn('Убрать', async () => { await api(`/groups/${gid}/my-exclusions/${id}`, 'DELETE'); await load() }, 'ghost small')))),
-      g.my_exclusions.length < 2 && free.length ? form([select('Участник', 'user_id', free)], 'Исключить', async d => { await api(`/groups/${gid}/my-exclusions`, 'POST', d); await load() }) : '');
+      g.my_exclusions.length < 2 && free.length ? form([select('Участник', 'user_id', free)], 'Не ставить со мной в пару', async d => { await api(`/groups/${gid}/my-exclusions`, 'POST', d); await load() }) : '');
   }
   if (!g.is_owner && open) out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
   return out;
@@ -298,36 +326,46 @@ function giftTab() {
 // время из базы приходит в UTC: «2026-12-05 10:00:00» или с «+00»
 const clock = at => { const d = new Date(String(at).replace(' ', 'T').replace(/(\+00(:00)?|Z)?$/, 'Z')); return isNaN(d) ? '' : d.toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) };
 async function chat(side, soft) {
-  if (!g.recipient) return screen(home, el('h1', {}, 'Чаты'), info('Анонимная переписка', 'После жеребьёвки здесь можно писать своему Санте и тому, кому дарите вы. Имя Санты останется в секрете.'));
-  const mySanta = side === 'santa';
+  const common = side === 'group', mySanta = side === 'santa';
+  const sw = (key, text) => { const b = btn(text, () => go('chat', key), 'ghost small'); b.append(count(g.unread[key]) || ''); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
+  const tabs = () => el('div', {class: 'switch'}, sw('group', 'Общий'), sw('santa', 'Мой Санта'), sw('recipient', 'Кому дарю'));
+  if (!common && !g.recipient) return screen(home, el('h1', {}, 'Чаты'), tabs(), info('Анонимная переписка', 'После жеребьёвки здесь можно писать своему Санте и тому, кому дарите вы. Имя Санты останется в секрете.'));
   const list = el('div', {class: 'chat', role: 'log', 'aria-label': 'Сообщения'}), quick = el('div', {class: 'quick'});
   const input = el('input', {name: 'text', required: '', maxlength: 1000, placeholder: 'Сообщение…', 'aria-label': 'Сообщение', autocomplete: 'off', enterkeyhint: 'send'});
-  const phrases = mySanta ? ['Привет, Санта!', 'Спасибо!'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
+  const phrases = common ? ['Всем привет!', 'Все написали письмо Санте?'] : mySanta ? ['Привет, Санта!', 'Спасибо!'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
   const used = new Set();
   const paintQuick = () => quick.replaceChildren(...phrases.filter(t => !used.has(t)).map(t => btn(t, () => { input.value = t; used.add(t); paintQuick(); input.focus() }, 'ghost small')));
+  const id = gid, path = `/groups/${id}/chat/${side}`, switcher = el('div', {});
+  const empty = common ? 'Здесь общаются все участники группы. Не раскрывайте, кому дарите!' : mySanta ? 'Сообщений пока нет. Можно намекнуть Санте о желаниях.' : 'Сообщений пока нет. Спросите про размер, цвет или вкусы.';
   let seen = '';
-  const path = `/groups/${gid}/chat/${side}`;
   const refresh = async cached => {
-    const m = await read(path, cached), now = JSON.stringify(m); if (now === seen) return; seen = now;
+    let m = cached && cache.get(path);
+    if (!m) {
+      m = await api(path + '?seen=1'); cache.set(path, m);  // сервер отмечает показанное прочитанным
+      if (g?.id === id && g.unread[side]) { g.unread[side] = 0; cache.delete('/notifications'); paintNav(); switcher.replaceChildren(tabs()) }
+    }
+    const now = JSON.stringify(m); if (now === seen) return; seen = now;
     m.filter(x => x.mine).forEach(x => used.add(x.text)); paintQuick();  // отправленные подсказки больше не предлагаем
-    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, el('span', {}, x.text), el('time', {}, clock(x.at))))
-      : [el('p', {class: 'empty'}, mySanta ? 'Сообщений пока нет. Можно намекнуть Санте о желаниях.' : 'Сообщений пока нет. Спросите про размер, цвет или вкусы.')]));
+    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, common && !x.mine && el('b', {class: 'who'}, x.name), el('span', {}, x.text), el('time', {}, clock(x.at))))
+      : [el('p', {class: 'empty'}, empty)]));
     requestAnimationFrame(() => list.scrollTop = list.scrollHeight);
   };
-  await refresh(soft);
+  const had = soft && cache.has(path) && !g.unread[side];
+  await refresh(had);
   const composer = el('form', {class: 'composer', onsubmit: run(async () => {
     const text = input.value.trim(); if (!text) return;
-    await api(`/groups/${gid}/chat/${side}`, 'POST', {text}); input.value = ''; await refresh() })},
+    await api(path, 'POST', {text}); input.value = ''; await refresh() })},
     input, el('button', {'aria-label': 'Отправить'}, ico('send')));
-  const sw = (key, text, icon) => { const b = btn(text, () => go('chat', key), 'ghost small', icon); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
-  screen(home, el('h1', {}, 'Чаты'), el('div', {class: 'switch'}, sw('santa', 'Мой Санта', 'santa'), sw('recipient', 'Кому дарю', 'gift')),
+  switcher.replaceChildren(tabs());
+  screen(home, el('h1', {}, 'Чаты'), switcher,
     el('section', {class: 'messenger'},
-      el('header', {}, el('span', {class: 'avatar face', 'aria-hidden': 'true'}, ico(mySanta ? 'santa' : 'gift')),
-        el('div', {class: 'grow'}, el('b', {}, mySanta ? 'Ваш Qūpia Santa' : g.recipient.name), el('small', {}, mySanta ? 'Кто это, пока секрет' : 'Не видит вашего имени'))),
+      el('header', {}, el('span', {class: 'avatar face', 'aria-hidden': 'true'}, ico(common ? 'chat' : mySanta ? 'santa' : 'gift')),
+        el('div', {class: 'grow'}, el('b', {}, common ? 'Общий чат' : mySanta ? 'Ваш Qūpia Santa' : g.recipient.name),
+          el('small', {}, common ? `Видят все участники: ${g.members.length}` : mySanta ? 'Кто это, пока секрет' : 'Не видит вашего имени'))),
       list, quick, composer),
     mySanta && receivedButton());
   list.scrollTop = list.scrollHeight;
-  if (soft) refresh().catch(() => {});
+  if (had) refresh().catch(() => {});
   timer = setInterval(() => refresh().catch(() => {}), 4000);
 }
 

@@ -41,18 +41,18 @@ def tick(now: date | None = None):
     now = now or today()
     con = connect()
     try:
-        due = con.execute("SELECT id,owner_id,draw_error FROM groups WHERE status='OPEN' AND draw_date<=?", (str(due_date),)).fetchall()
+        due = con.execute("SELECT id,name,owner_id,draw_error FROM groups WHERE status='OPEN' AND draw_date<=?", (str(due_date),)).fetchall()
         for g in due:
             try:
                 ids = perform_draw(con, g["id"])
                 con.commit()
-                _notify(con, ids or [], "🎄 Жеребьёвка прошла! Откройте приложение и узнайте, кому дарите.")
+                _notify(con, ids or [], f"🎄 «{g['name']}»: жеребьёвка прошла! Откройте приложение и узнайте, кому дарите.")
             except DrawImpossible as e:
                 con.rollback()
                 con.execute("UPDATE groups SET draw_error=? WHERE id=?", (str(e), g["id"]))
                 con.commit()
                 if g["draw_error"] != str(e):
-                    _notify(con, [g["owner_id"]], f"Автожеребьёвка не прошла: {e}")
+                    _notify(con, [g["owner_id"]], f"«{g['name']}»: автожеребьёвка не прошла. {e}")
         for g in con.execute("SELECT id,name,exchange_date FROM groups WHERE status='DRAWN'").fetchall():
             days = (date.fromisoformat(g["exchange_date"]) - now).days
             if days in (0, 1, 3) and con.execute("INSERT INTO reminders(group_id,days) VALUES(?,?) ON CONFLICT DO NOTHING", (g["id"], days)).rowcount:

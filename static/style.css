@@ -127,3 +127,10 @@ div.count,.card button.count{font-family:var(--body);background:var(--tint);colo
 .dont-list li{background:var(--tint)}.dont-list li button{width:40px;padding:0}
 #snow{background:none;animation:none;overflow:hidden;z-index:3}#snow i{position:absolute;top:-8px;border-radius:50%;background:#fff;filter:blur(.4px);animation:flake linear infinite}
 @keyframes flake{to{transform:translate(18px,105vh)}}@media(prefers-reduced-motion:reduce){#snow{display:none}}
+.count-pill{display:inline-grid;place-items:center;min-width:21px;height:21px;padding:0 6px;border-radius:11px;background:#e0283a;color:#fff;border:1.5px solid #fff2;font:800 11px var(--body);flex:none}
+.bell{position:relative;width:46px;padding:0;flex:none}.bell::before{content:"";width:24px;height:24px;background:currentColor;-webkit-mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23000%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M6%2016V11a6%206%200%200%201%2012%200v5l2%202H4zM10%2021h4M12%203v2%27/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20fill%3D%27none%27%20stroke%3D%27%23000%27%20stroke-width%3D%271.8%27%20stroke-linecap%3D%27round%27%20stroke-linejoin%3D%27round%27%3E%3Cpath%20d%3D%27M6%2016V11a6%206%200%200%201%2012%200v5l2%202H4zM10%2021h4M12%203v2%27/%3E%3C/svg%3E") center/contain no-repeat}
+.bell .count-pill,nav button .count-pill{position:absolute;top:-5px;right:-5px}nav button{position:relative}nav button .count-pill{top:2px;right:8px}
+.row:has(>.bell) h1{font-size:26px!important}.row:has(>.bell){gap:8px}
+.preview{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;padding-right:20px}
+.switch{grid-template-columns:repeat(3,1fr);gap:6px}.switch button{padding:0 6px;font-size:13px;position:relative}.switch button .count-pill{position:absolute;top:-6px;right:-3px}
+.messenger .msg .who{display:block;font-size:12px;color:var(--red)}

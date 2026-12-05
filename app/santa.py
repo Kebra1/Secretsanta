@@ -1,6 +1,7 @@
 """Детали группы, жеребьёвка, анонимный чат, статусы и раскрытие пар."""
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks
+from .chats import mark_read, read_group, unread, write_group
 from pydantic import BaseModel, ConfigDict, Field
 from .deps import DB, ME, notify, rate_limit
 from .draw import DrawImpossible
@@ -22,7 +23,7 @@ def details(gid: UUID, u=ME, con=DB):
     votes = [r["user_id"] for r in con.execute("SELECT user_id FROM votes WHERE group_id=?", (gid,)).fetchall()]
     out = {**summary(g, len(members)), "role": g["role"], "is_owner": g["owner_id"] == u["id"], "draw_error": g["draw_error"],
            "can_delete": g["owner_id"] == u["id"] and deletable(g),
-           "members": members, "progress": {k: int(s[k]) for k in ("total", "bought", "received")},
+           "members": members, "unread": unread(con, gid, u["id"]), "progress": {k: int(s[k]) for k in ("total", "bought", "received")},
            "recipient": None, "received": bool(incoming and incoming["received"]),
            "reveal": {"open": g["status"] != "OPEN" and g["status"] != "CANCELLED" and str(today()) >= g["exchange_date"],
                       "votes": len(votes), "need": len(members) // 2 + 1, "voted": u["id"] in votes, "pairs": None}}
@@ -81,7 +82,8 @@ def run_draw(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
         raise HTTPException(422, str(e))
     if ids is None:
         raise HTTPException(409, "Жеребьёвка уже проведена или группа отменена")
-    notify(bg, con, ids, "🎄 Жеребьёвка прошла! Откройте приложение и узнайте, кому дарите подарок.")
+    name = member_group(con, str(gid), u)["name"]
+    notify(bg, con, ids, f"🎄 «{name}»: жеребьёвка прошла! Откройте приложение и узнайте, кому дарите подарок.")
     return {"ok": True}
 
 MAX_PERSONAL = 2  # чтобы жеребьёвка оставалась возможной
@@ -102,7 +104,7 @@ def add_personal(gid: UUID, body: PersonalIn, u=ME, con=DB):
         raise HTTPException(422, "Выберите другого участника группы")
     mine = {r["other_id"] for r in con.execute("SELECT other_id FROM personal_exclusions WHERE group_id=? AND user_id=?", (gid, u["id"])).fetchall()}
     if other not in mine and len(mine) >= MAX_PERSONAL:
-        raise HTTPException(409, f"Можно исключить не больше {MAX_PERSONAL} участников")
+        raise HTTPException(409, f"Можно выбрать не больше {MAX_PERSONAL} участников")
     con.execute("INSERT INTO personal_exclusions(group_id,user_id,other_id) VALUES(?,?,?) ON CONFLICT DO NOTHING", (gid, u["id"], other))
     return {"ok": True}
 
@@ -122,10 +124,23 @@ def pair_for(con, gid, u, side):
         raise HTTPException(409, "Жеребьёвка ещё не проведена")
     return p
 
+# общий чат объявлен раньше, чем /chat/{side}, иначе «group» принялось бы за сторону пары
+@router.get("/groups/{gid}/chat/group")
+def group_chat(gid: UUID, seen: bool = False, u=ME, con=DB):
+    return read_group(con, str(gid), u, seen)
+
+@router.post("/groups/{gid}/chat/group", dependencies=[rate_limit("group-chat", 30)])
+def post_group(gid: UUID, body: MsgIn, bg: BackgroundTasks, u=ME, con=DB):
+    write_group(con, bg, str(gid), u, body.text)
+    return {"ok": True}
+
 @router.get("/groups/{gid}/chat/{side}")
-def chat(gid: UUID, side: str, u=ME, con=DB):
+def chat(gid: UUID, side: str, seen: bool = False, u=ME, con=DB):
     p = pair_for(con, str(gid), u, side)
-    rows = con.execute("SELECT from_santa,text,at FROM messages WHERE pair_id=? ORDER BY id", (p["id"],)).fetchall()
+    rows = con.execute("SELECT id,from_santa,text,at FROM messages WHERE pair_id=? ORDER BY id", (p["id"],)).fetchall()
+    incoming = [r["id"] for r in rows if bool(r["from_santa"]) == (side == "santa")]
+    if seen and incoming:
+        mark_read(con, str(gid), u["id"], side, incoming[-1])
     # наружу не уходят ни id пары, ни id собеседника
     return [{"mine": bool(r["from_santa"]) == (side == "recipient"), "text": r["text"], "at": r["at"]} for r in rows]
 
@@ -134,7 +149,8 @@ def post_msg(gid: UUID, side: str, body: MsgIn, bg: BackgroundTasks, u=ME, con=D
     p = pair_for(con, str(gid), u, side)
     santa = side == "recipient"
     con.execute("INSERT INTO messages(pair_id,from_santa,text) VALUES(?,?,?)", (p["id"], int(santa), body.text))
-    notify(bg, con, [p["receiver"] if santa else p["giver"]], "✉️ Новое письмо от Qūpia Santa" if santa else "✉️ Ваш получатель ответил Санте")
+    name = con.execute("SELECT name FROM groups WHERE id=?", (str(gid),)).fetchone()["name"]
+    notify(bg, con, [p["receiver"] if santa else p["giver"]], f"✉️ «{name}»: новое письмо от Qūpia Santa" if santa else f"✉️ «{name}»: ваш получатель ответил Санте")
     return {"ok": True}
 
 @router.post("/groups/{gid}/bought")

@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from . import ai, assignments, groups, invitations, santa, users, wishlists
+from . import ai, assignments, groups, invitations, santa, users, wishlists, chats
 from .bot import poll, handle, set_webhook, webhook_secret
 from .jobs import tick
 
@@ -88,7 +88,7 @@ def ping():
     lazy_tick()  # подстраховка: на бесплатном Vercel cron запускается раз в день
     return {"ok": True}
 
-for module in (users, invitations, groups, santa, ai, wishlists, assignments):
+for module in (users, invitations, groups, santa, chats, ai, wishlists, assignments):
     app.include_router(module.router)
 
 app.mount("/", StaticFiles(directory=Path(__file__).parent.parent / "static", html=True))
