@@ -133,12 +133,47 @@ def test_delete_group(user, cancel):
     for t in ("groups", "group_members", "group_invitations", "wishlists", "wishlist_items"):
         assert sql(f"SELECT * FROM {t}") == []
 
-def test_delete_after_draw(user):
+def test_owner_deletes_after_draw_and_everyone_is_told(user, monkeypatch):
     gid, _ = group(user, 3)
     user(1)("POST", f"/groups/{gid}/draw")
     user(1)("POST", f"/groups/{gid}/chat/recipient", json={"text": "хо"})
-    assert user(1)("GET", f"/groups/{gid}").json()["can_delete"] is False
-    assert user(1)("DELETE", f"/groups/{gid}").status_code == 409
-    sql("UPDATE groups SET exchange_date=?", (day(-1),))
+    assert user(1)("GET", f"/groups/{gid}").json()["can_delete"] is True
+    assert user(2)("GET", f"/groups/{gid}").json()["can_delete"] is False
+    sent = []
+    monkeypatch.setenv("BOT_TOKEN", "123456:TEST-ONLY-token-not-a-real-bot-xxxxxxx")
+    monkeypatch.setattr("app.deps.send", lambda token, chat, text: sent.append(text))
+    assert user(2)("DELETE", f"/groups/{gid}").status_code == 403
     assert user(1)("DELETE", f"/groups/{gid}").status_code == 200
     assert sql("SELECT * FROM pairs") == [] and sql("SELECT * FROM messages") == []
+    assert len(sent) == 2 and all("«Офис»" in t for t in sent)
+
+def test_archive_is_personal_and_mutes_chat_pings(user, monkeypatch):
+    gid, _ = group(user, 3)
+    assert user(2)("POST", f"/groups/{gid}/archive", json={"archived": True}).json()["archived"] is True
+    assert user(2)("GET", "/groups").json()[0]["archived"] is True
+    assert user(1)("GET", "/groups").json()[0]["archived"] is False   # у других без изменений
+    assert user(2)("GET", f"/groups/{gid}").json()["archived"] is True
+    assert user(9)("POST", f"/groups/{gid}/archive", json={"archived": True}).status_code == 404
+    sent = []
+    monkeypatch.setenv("BOT_TOKEN", "123456:TEST-ONLY-token-not-a-real-bot-xxxxxxx")
+    monkeypatch.setattr("app.deps.send", lambda token, chat, text: sent.append(chat))
+    user(1)("POST", f"/groups/{gid}/chat/group", json={"text": "привет"})
+    assert sent == [3]                                                   # участник 2 в архиве: без уведомления
+    news = user(2)("GET", "/notifications").json()
+    assert news and news[0]["archived"] is True
+    user(2)("POST", f"/groups/{gid}/archive", json={"archived": False})
+    assert user(2)("GET", "/groups").json()[0]["archived"] is False
+
+def test_language_choice_drives_bot_messages(user, monkeypatch):
+    gid, _ = group(user, 3)
+    assert user(2)("GET", "/auth/me").json()["user"]["lang"] == "ru"
+    assert user(2)("PUT", "/me/lang", json={"lang": "kk"}).status_code == 200
+    assert user(3)("PUT", "/me/lang", json={"lang": "en"}).status_code == 200
+    assert user(3)("PUT", "/me/lang", json={"lang": "de"}).status_code == 422
+    me = user(2)("GET", "/auth/me").json()["user"]
+    assert me["lang"] == "kk" and me["lang_chosen"] is True
+    sent = {}
+    monkeypatch.setenv("BOT_TOKEN", "123456:TEST-ONLY-token-not-a-real-bot-xxxxxxx")
+    monkeypatch.setattr("app.deps.send", lambda token, chat, text: sent.setdefault(chat, text))
+    user(1)("POST", f"/groups/{gid}/draw")
+    assert "жеребе тартылды" in sent[2] and "the draw is done" in sent[3] and "жеребьёвка прошла" in sent[1]

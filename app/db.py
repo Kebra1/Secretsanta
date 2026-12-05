@@ -1,5 +1,5 @@
 """Подключение к базе (SQLite локально, Postgres в проде) и миграции."""
-import os, sqlite3, uuid
+import os, sqlite3, threading, time, uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,12 +16,15 @@ def utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 class Postgres:
-    """Тонкая обёртка, чтобы один и тот же SQL работал в SQLite и Postgres."""
+    """Тонкая обёртка, чтобы один и тот же SQL работал в SQLite и Postgres.
+    close() не рвёт соединение, а откатывает незавершённое и возвращает его в пул: новое TLS-соединение
+    с облачной базой стоит 100–300 мс, а у каждого запроса приложения оно своё."""
     def __init__(self, url):
         import psycopg
         from psycopg.rows import dict_row
         from psycopg.types.string import TextLoader
-        self.raw = psycopg.connect(url, row_factory=dict_row, prepare_threshold=None)
+        self.url, self.used = url, time.monotonic()
+        self.raw = psycopg.connect(url, row_factory=dict_row, prepare_threshold=None, connect_timeout=10)
         for kind in ("uuid", "date", "timestamptz", "numeric"):
             self.raw.adapters.register_loader(kind, TextLoader)
     def execute(self, sql, params=()):
@@ -30,7 +33,51 @@ class Postgres:
         self.execute("SELECT id FROM groups WHERE id=? FOR UPDATE", (gid,))
     def commit(self): self.raw.commit()
     def rollback(self): self.raw.rollback()
-    def close(self): self.raw.close()
+    def alive(self) -> bool:
+        if self.raw.closed or self.raw.broken:
+            return False
+        if time.monotonic() - self.used < PING_AFTER:
+            return True
+        try:  # база могла закрыть простаивавшее соединение (Neon засыпает через несколько минут)
+            self.raw.execute("SELECT 1")
+            self.raw.rollback()
+            return True
+        except Exception:
+            return False
+    def close(self):
+        try:
+            if not (self.raw.closed or self.raw.broken):
+                self.raw.rollback()
+                with _pool_lock:
+                    if len(_pool) < POOL_SIZE:
+                        self.used = time.monotonic()
+                        _pool.append(self)
+                        return
+        except Exception:
+            pass
+        try:
+            self.raw.close()
+        except Exception:
+            pass
+
+POOL_SIZE, PING_AFTER = 5, 30
+_pool: list = []
+_pool_lock = threading.Lock()
+
+def _pg(url):
+    while True:
+        with _pool_lock:
+            con = next((c for c in reversed(_pool) if c.url == url), None)
+            if con:
+                _pool.remove(con)
+        if not con:
+            return Postgres(url)
+        if con.alive():
+            return con
+        try:
+            con.raw.close()
+        except Exception:
+            pass
 
 class Sqlite(sqlite3.Connection):
     def lock_group(self, gid):
@@ -95,7 +142,7 @@ _ready = set()
 def connect():
     url = database_url()
     if url:
-        con, key = Postgres(url), url
+        con, key = _pg(url), url
     else:
         if os.getenv("VERCEL"):
             raise RuntimeError("Подключите Postgres: нужна переменная DATABASE_URL")

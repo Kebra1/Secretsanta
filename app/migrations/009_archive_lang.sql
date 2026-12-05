@@ -1,0 +1,2 @@
+ALTER TABLE group_members ADD COLUMN archived_at TIMESTAMPTZ;
+ALTER TABLE users ADD COLUMN lang VARCHAR(2)

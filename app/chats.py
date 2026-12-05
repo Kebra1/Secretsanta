@@ -1,7 +1,7 @@
 """Общий чат группы, отметки о прочтении и список непрочитанного."""
 from fastapi import APIRouter, BackgroundTasks
 from .deps import DB, ME, notify, rate_limit
-from .groups import member_group
+from .groups import awake, member_group
 
 router = APIRouter(prefix="/api")
 
@@ -31,7 +31,7 @@ def unread(con, gid, uid):
 def notifications(u=ME, con=DB):
     """Непрочитанное по всем группам. Имя Санты и id пар наружу не уходят."""
     out = []
-    groups = con.execute("SELECT g.id, g.name FROM groups g JOIN group_members m ON m.group_id=g.id "
+    groups = con.execute("SELECT g.id, g.name, m.archived_at FROM groups g JOIN group_members m ON m.group_id=g.id "
                          "WHERE m.user_id=? AND g.status!='CANCELLED'", (u["id"],)).fetchall()
     for g in groups:
         for channel, count in unread(con, g["id"], u["id"]).items():
@@ -44,7 +44,7 @@ def notifications(u=ME, con=DB):
                 who = last["user_id"] if channel == "group" else con.execute("SELECT receiver FROM pairs WHERE id=?", (last["pair_id"],)).fetchone()["receiver"]
                 title = con.execute("SELECT display_name FROM users WHERE id=?", (who,)).fetchone()["display_name"]
             out.append({"group_id": g["id"], "group_name": g["name"], "channel": channel, "count": count,
-                        "from": title, "text": last["text"][:120], "at": str(last["at"])})
+                        "from": title, "text": last["text"][:120], "at": str(last["at"]), "archived": bool(g["archived_at"])})
     return sorted(out, key=lambda x: x["at"], reverse=True)
 
 def group_rows(con, gid):
@@ -70,4 +70,4 @@ def write_group(con, bg, gid, u, text):
     others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
     quiet = [i for i in others if not unread_count(con, gid, i, "group")]  # одно уведомление, пока чат не прочитан
     con.execute("INSERT INTO group_messages(group_id,user_id,text) VALUES(?,?,?)", (gid, u["id"], text))
-    notify(bg, con, quiet, f"💬 «{g['name']}»: новое сообщение в общем чате")
+    notify(bg, con, awake(con, gid, quiet), "group_message", name=g["name"])

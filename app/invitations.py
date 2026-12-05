@@ -154,5 +154,5 @@ def join(token: str, bg: BackgroundTasks, u=ME, con=DB):
         if added:
             record(con, "member_joined", g["id"], u["id"])
             con.execute("UPDATE group_invitations SET revoked_at=? WHERE token_hash=? AND single_use=1", (utcnow(), digest(token)))
-            notify(bg, con, [g["owner_id"]], f"🎄 {u['display_name']} вступает в группу «{g['name']}»")
+            notify(bg, con, [g["owner_id"]], "joined", who=u["display_name"], name=g["name"])
     return {"group_id": g["id"], "already_member": member}

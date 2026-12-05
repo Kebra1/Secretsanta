@@ -55,7 +55,7 @@ def check_rules(budget_min, budget_max, draw_date: date, exchange_date: date, dr
         raise HTTPException(422, "Вручение не может быть раньше жеребьёвки")
 
 def member_group(con, gid, u):
-    g = con.execute("SELECT g.*, m.role FROM groups g JOIN group_members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?",
+    g = con.execute("SELECT g.*, m.role, m.archived_at FROM groups g JOIN group_members m ON m.group_id=g.id WHERE g.id=? AND m.user_id=?",
                     (gid, u["id"])).fetchone()
     if not g:
         raise HTTPException(404, "Группа не найдена")
@@ -66,15 +66,39 @@ def require_owner(g, u):
         raise HTTPException(403, "Это может только организатор")
 
 def summary(g, count):
+    keys = g.keys()
     return {"id": g["id"], "name": g["name"], "status": g["status"], "budget_min": money(g["budget_min"]),
             "budget_max": money(g["budget_max"]), "currency": g["currency"], "draw_date": g["draw_date"],
-            "exchange_date": g["exchange_date"], "participants": count}
+            "exchange_date": g["exchange_date"], "participants": count,
+            "archived": bool(g["archived_at"]) if "archived_at" in keys else False}
 
 @router.get("")
 def list_groups(u=ME, con=DB):
-    rows = con.execute("SELECT g.*, (SELECT COUNT(*) FROM group_members x WHERE x.group_id=g.id) participants FROM groups g "
+    rows = con.execute("SELECT g.*, m.archived_at, (SELECT COUNT(*) FROM group_members x WHERE x.group_id=g.id) participants FROM groups g "
                        "JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? ORDER BY g.created_at DESC", (u["id"],)).fetchall()
     return [summary(g, g["participants"]) for g in rows]
+
+def awake(con, gid, user_ids):
+    """Кто не убрал группу в архив: архив работает как «без звука» для сообщений чатов."""
+    if not user_ids:
+        return []
+    marks = ",".join("?" * len(user_ids))
+    quiet = {r["user_id"] for r in con.execute(f"SELECT user_id FROM group_members WHERE group_id=? AND archived_at IS NOT NULL AND user_id IN ({marks})",
+                                               (gid, *user_ids)).fetchall()}
+    return [i for i in user_ids if i not in quiet]
+
+class ArchiveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    archived: bool
+
+@router.post("/{gid}/archive")
+def archive(gid: UUID, body: ArchiveIn, u=ME, con=DB):
+    """Архив личный: группа убирается из списка только у того, кто нажал. Остальные участники ничего не замечают."""
+    gid = str(gid)
+    member_group(con, gid, u)
+    con.execute("UPDATE group_members SET archived_at=? WHERE group_id=? AND user_id=?",
+                (utcnow() if body.archived else None, gid, u["id"]))
+    return {"ok": True, "archived": body.archived}
 
 @router.post("", status_code=201)
 def create(body: GroupIn, request: Request, u=ME, con=DB):
@@ -119,8 +143,9 @@ def update(gid: UUID, body: GroupPatch, u=ME, con=DB):
     return {"ok": True}
 
 def deletable(g) -> bool:
-    """Идущий обмен не удаляется: иначе участники внезапно потеряют получателя и переписку."""
-    return g["status"] in ("OPEN", "CANCELLED", "COMPLETED") or today() > date.fromisoformat(g["exchange_date"])
+    """Организатор может удалить группу на любом этапе. После жеребьёвки участники получают уведомление,
+    а приложение заранее предупреждает, что пары и переписка пропадут у всех."""
+    return True
 
 @router.delete("/{gid}")
 def delete_group(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
@@ -128,13 +153,13 @@ def delete_group(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     con.lock_group(gid)
     g = member_group(con, gid, u)
     require_owner(g, u)
-    if not deletable(g):
-        raise HTTPException(409, "Идёт обмен подарками: удалить группу можно после дня вручения")
     others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
     record(con, "group_deleted", gid, u["id"])
     con.execute("DELETE FROM groups WHERE id=?", (gid,))  # участники, письма, приглашения и чат удаляются каскадом
-    if g["status"] == "OPEN":
-        notify(bg, con, others, f"Группа «{g['name']}» удалена организатором")
+    if g["status"] in ("DRAWN", "GIFT_EXCHANGE"):
+        notify(bg, con, others, "deleted_drawn", name=g["name"])
+    elif g["status"] == "OPEN":
+        notify(bg, con, others, "deleted", name=g["name"])
     return {"ok": True}
 
 @router.post("/{gid}/cancel")
@@ -151,10 +176,8 @@ def cancel(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     record(con, "group_cancelled", gid, u["id"])
     con.execute("UPDATE group_invitations SET revoked_at=? WHERE group_id=? AND revoked_at IS NULL", (utcnow(), gid))
     others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
-    notify(bg, con, others, f"Группа «{g['name']}» отменена организатором")
+    notify(bg, con, others, "cancelled", name=g["name"])
     return {"ok": True}
-
-REBALANCED = '«{name}»: состав группы изменился, и часть ваших настроек «не ставить в пару» снята, чтобы жеребьёвка оставалась возможной.'
 
 def drop_member(con, gid, uid):
     revoke_own(con, gid, uid)
@@ -177,7 +200,7 @@ def leave(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     require_open(g)
     drop_member(con, gid, u["id"])
     record(con, "member_left", gid, u["id"])
-    notify(bg, con, rebalance(con, gid), REBALANCED.format(name=g["name"]))
+    notify(bg, con, rebalance(con, gid), "rebalanced", name=g["name"])
     return {"ok": True}
 
 @router.delete("/{gid}/members/{user_id}")
@@ -193,6 +216,6 @@ def remove(gid: UUID, user_id: UUID, bg: BackgroundTasks, u=ME, con=DB):
         raise HTTPException(404, "Участник не найден")
     drop_member(con, gid, user_id)
     record(con, "member_removed", gid, u["id"])
-    notify(bg, con, rebalance(con, gid), REBALANCED.format(name=g["name"]))
-    notify(bg, con, [user_id], f"Вас убрали из группы «{g['name']}»")
+    notify(bg, con, rebalance(con, gid), "rebalanced", name=g["name"])
+    notify(bg, con, [user_id], "removed", name=g["name"])
     return {"ok": True}

@@ -8,11 +8,13 @@ from pydantic import BaseModel, Field
 from .db import connect
 from .deps import ME, rate_limit
 from .groups import member_group, money
+from .i18n import user_lang
 from .wishlist_service import assigned_recipient, content
 
 router = APIRouter(prefix="/api")
 
-RULES = ("Ты дружелюбный помощник приложения «Qūpia Santa» в Казахстане. Отвечай по-русски, простым текстом без разметки. "
+REPLY = {"ru": "Отвечай по-русски", "kk": "Отвечай на казахском языке (қазақ тілінде)", "en": "Answer in English"}
+RULES = ("Ты дружелюбный помощник приложения «Qūpia Santa» в Казахстане. {reply}, простым текстом без разметки. "
          "Предложи 5 разных конкретных идей подарков, которые реально купить в Казахстане. Для каждой: title — короткое название товара "
          "для поиска в магазине, price — примерная цена в валюте бюджета, why — одно короткое предложение, почему подойдёт. "
          "Укладывайся в бюджет, не предлагай ничего из списка «не дарить». Не придумывай ссылки на товары. "
@@ -54,7 +56,7 @@ def parse_ideas(answer: str) -> list[dict]:
 
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")  # быстрые модели; вторая — запасная
 
-def ask_gemini(prompt: str) -> str:
+def ask_gemini(prompt: str, lang: str = "ru") -> str:
     """Пробуем модели по очереди: если одна не успела, перегружена или отключена, спрашиваем следующую."""
     own = os.getenv("GEMINI_MODEL")
     problem = HTTPException(502, "ИИ-помощник сейчас не отвечает, попробуйте позже")
@@ -62,7 +64,7 @@ def ask_gemini(prompt: str) -> str:
         try:
             r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
                            headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()}, timeout=20,
-                           json={"systemInstruction": {"parts": [{"text": RULES}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                           json={"systemInstruction": {"parts": [{"text": RULES.replace("{reply}", REPLY.get(lang, REPLY["ru"]))}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}],
                                  "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA}})
             if r.status_code in (400, 401, 403, 404):
                 print("ai: настройка", model, r.status_code)  # неверный ключ или название модели
@@ -92,6 +94,6 @@ def assistant(gid: UUID, body: AskIn, user=ME):
         prompt = build_prompt(con, str(gid), user, body)
     finally:
         con.close()  # не держим соединение, пока отвечает модель
-    answer = ask_gemini(prompt)
+    answer = ask_gemini(prompt, user_lang(user))
     ideas = parse_ideas(answer)
     return {"ideas": ideas, "answer": "" if ideas else answer[:3000]}

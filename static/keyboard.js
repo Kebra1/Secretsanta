@@ -4,10 +4,10 @@
   const isField = n => !!n?.matches?.('textarea, input:not([type=file], [type=checkbox], [type=radio], [readonly])');
   const close = () => { if (isField(document.activeElement)) document.activeElement.blur() };
   const done = document.createElement('button');
-  done.type = 'button'; done.id = 'kb-done'; done.hidden = true; done.textContent = 'Готово ✓';
+  done.type = 'button'; done.id = 'kb-done'; done.hidden = true;
   done.onpointerdown = e => e.preventDefault(); done.onclick = () => { close(); paint() };
   document.body.append(done);
-  function paint() { const on = isField(document.activeElement); done.hidden = !on; document.body.classList.toggle('typing', on) }
+  function paint() { const on = isField(document.activeElement); done.hidden = !on; done.textContent = tr('Готово ✓'); document.body.classList.toggle('typing', on) }
   document.addEventListener('focusin', paint);
   document.addEventListener('focusout', () => setTimeout(paint, 50));
   new MutationObserver(paint).observe(document.getElementById('view'), {childList: true});  // поле исчезло вместе с экраном

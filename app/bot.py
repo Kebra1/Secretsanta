@@ -3,6 +3,7 @@ import asyncio, hashlib, os, time
 from urllib.parse import quote
 import httpx
 from .db import connect
+from .i18n import code_lang, text, user_lang
 
 def api(method, body):
     try:
@@ -47,7 +48,7 @@ def set_webhook():
     if r.status_code != 200:
         return
     # постоянная кнопка «Открыть» рядом с полем ввода: запускает мини-апп без /start
-    api("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Открыть", "web_app": {"url": url}}})
+    api("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Qūpia Santa", "web_app": {"url": url}}})
     try:
         con = connect()
         try:
@@ -65,8 +66,23 @@ def handle(update):
     url = webapp_url()
     if parts and parts[0] == "/start" and url:
         link = url + (f"?join={quote(parts[1])}" if len(parts) > 1 else "")
-        markup = {"inline_keyboard": [[{"text": "🎄 Открыть Qūpia Santa", "web_app": {"url": link}}]]}
-        send(os.environ["BOT_TOKEN"], msg["chat"]["id"], "Хо-хо-хо! Готовы к обмену подарками?", markup)
+        lang = bot_lang(msg.get("from") or {})
+        markup = {"inline_keyboard": [[{"text": text("open_app", lang), "web_app": {"url": link}}]]}
+        send(os.environ["BOT_TOKEN"], msg["chat"]["id"], text("start", lang), markup)
+
+def bot_lang(sender) -> str:
+    """Язык, выбранный в приложении, а если человек ещё не заходил, язык его Telegram."""
+    try:
+        con = connect()
+        try:
+            row = con.execute("SELECT lang,language_code FROM users WHERE telegram_id=?", (sender.get("id"),)).fetchone()
+        finally:
+            con.close()
+        if row:
+            return user_lang(row)
+    except Exception as e:
+        print("telegram: lang", type(e).__name__)
+    return code_lang(sender.get("language_code"))
 
 async def poll():
     """Для локального запуска и обычного сервера (на Vercel используется webhook)."""

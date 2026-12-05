@@ -1,11 +1,13 @@
 """Автоматическая регистрация, сессии, профиль и удаление аккаунта."""
 import os, secrets, time
+from typing import Literal
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 from .audit import exclusion_pairs, rebalance, record
 from .db import new_id, utcnow
 from .deps import DB, ME, bearer, digest, notify, rate_limit
 from .draw import draw, DrawImpossible
+from .i18n import LANGS, user_lang
 from .telegram_auth import InvalidInitData, verify_init_data
 
 router = APIRouter(prefix="/api")
@@ -31,7 +33,8 @@ def upsert_user(con, tg: dict) -> dict:
 def public(u: dict) -> dict:
     return {"id": u["id"], "telegram_id": str(u["telegram_id"]), "first_name": u["first_name"], "last_name": u["last_name"],
             "username": u["username"], "photo_url": u["photo_url"], "language_code": u["language_code"],
-            "display_name": u["display_name"], "avatar": u["custom_avatar"] or u["photo_url"]}
+            "display_name": u["display_name"], "avatar": u["custom_avatar"] or u["photo_url"],
+            "lang": user_lang(u), "lang_chosen": u.get("lang") in LANGS}
 
 def dev_mode() -> bool:
     return os.getenv("DEV_AUTH") == "1" and not os.getenv("VERCEL")
@@ -78,6 +81,16 @@ def edit_me(body: ProfileIn, u=ME, con=DB):
                 (body.name.strip(), body.avatar, utcnow(), u["id"]))
     return {"ok": True}
 
+class LangIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lang: Literal["kk", "ru", "en"]
+
+@router.put("/me/lang")
+def set_lang(body: LangIn, u=ME, con=DB):
+    """Язык интерфейса и сообщений бота."""
+    con.execute("UPDATE users SET lang=?, updated_at=? WHERE id=?", (body.lang, utcnow(), u["id"]))
+    return {"ok": True, "lang": body.lang}
+
 @router.delete("/me")
 def delete_me(bg: BackgroundTasks, u=ME, con=DB):
     me = u["id"]
@@ -91,10 +104,10 @@ def delete_me(bg: BackgroundTasks, u=ME, con=DB):
         con.execute("DELETE FROM pairs WHERE group_id=? AND (giver=? OR receiver=?)", (gid, me, me))
         if g != r and frozenset((g, r)) not in {frozenset(e) for e in ex}:
             con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, g, r))
-            notify(bg, con, [g], f"«{name}»: участник удалил аккаунт, у вас изменился получатель подарка. Откройте приложение.")
+            notify(bg, con, [g], "recipient_changed", name=name)
         else:  # цепочку не склеить: новая жеребьёвка для группы
             con.execute("DELETE FROM pairs WHERE group_id=?", (gid,))
-            notify(bg, con, left, f"«{name}»: участник удалил аккаунт, пары нужно распределить заново. Проверьте приложение.")
+            notify(bg, con, left, "redraw", name=name)
             try:
                 for a, b in draw(left, ex).items():
                     con.execute("INSERT INTO pairs(group_id,giver,receiver) VALUES(?,?,?)", (gid, a, b))

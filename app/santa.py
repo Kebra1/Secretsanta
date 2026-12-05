@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from .audit import exclusion_pairs, member_ids
 from .deps import DB, ME, notify, rate_limit
 from .draw import DrawImpossible, personal_limit, possible
-from .groups import deletable, member_group, require_owner, require_open, summary
+from .groups import awake, deletable, member_group, require_owner, require_open, summary
 from .jobs import perform_draw, today
 
 router = APIRouter(prefix="/api")
@@ -86,7 +86,7 @@ def run_draw(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     if ids is None:
         raise HTTPException(409, "Жеребьёвка уже проведена или группа отменена")
     name = member_group(con, str(gid), u)["name"]
-    notify(bg, con, ids, f"🎄 «{name}»: жеребьёвка прошла! Откройте приложение и узнайте, кому дарите подарок.")
+    notify(bg, con, ids, "drawn", name=name)
     return {"ok": True}
 
 class PersonalIn(BaseModel):
@@ -164,7 +164,7 @@ def post_msg(gid: UUID, side: str, body: MsgIn, bg: BackgroundTasks, u=ME, con=D
     santa = side == "recipient"
     con.execute("INSERT INTO messages(pair_id,from_santa,text) VALUES(?,?,?)", (p["id"], int(santa), body.text))
     name = con.execute("SELECT name FROM groups WHERE id=?", (str(gid),)).fetchone()["name"]
-    notify(bg, con, [p["receiver"] if santa else p["giver"]], f"✉️ «{name}»: новое сообщение от Qūpia Santa" if santa else f"✉️ «{name}»: ваш получатель ответил Санте")
+    notify(bg, con, awake(con, str(gid), [p["receiver"] if santa else p["giver"]]), "from_santa" if santa else "recipient_replied", name=name)
     return {"ok": True}
 
 @router.post("/groups/{gid}/bought")
@@ -182,7 +182,7 @@ def received(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
         con.execute("UPDATE pairs SET received=1 WHERE id=?", (p["id"],))
         if all_received(con, gid):
             name = con.execute("SELECT name FROM groups WHERE id=?", (gid,)).fetchone()["name"]
-            notify(bg, con, member_ids(con, gid), f"🎉 «{name}»: все получили подарки! Загляните в приложение: можно раскрыть Сант.")
+            notify(bg, con, member_ids(con, gid), "all_received", name=name)
     return {"ok": True}
 
 # ---------- раскрытие: только по согласию самого Санты ----------
@@ -239,7 +239,7 @@ def reveal_choice(gid: UUID, body: ChoiceIn, bg: BackgroundTasks, u=ME, con=DB):
         raise HTTPException(409, "Вас уже могли увидеть: отменить раскрытие нельзя")
     con.execute("UPDATE pairs SET reveal_choice=? WHERE id=?", (int(body.reveal), p["id"]))
     if body.reveal:
-        notify(bg, con, [p["receiver"]], f"🎁 «{g['name']}»: ваш Тайный Санта готов раскрыться. Загляните в приложение.")
+        notify(bg, con, [p["receiver"]], "santa_ready", name=g["name"])
     if not con.execute("SELECT 1 FROM pairs WHERE group_id=? AND reveal_choice IS NULL", (gid,)).fetchone():
         con.execute("UPDATE groups SET status='COMPLETED' WHERE id=?", (gid,))  # все определились
     return {"ok": True}

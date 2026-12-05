@@ -11,12 +11,12 @@ async function api(path, method = 'GET', body) {
   if (auth.token) headers.Authorization = 'Bearer ' + auth.token;
   let r, data;
   try { r = await fetch('/api' + path, {method, headers, body: body && JSON.stringify(body)}); data = await r.json() }
-  catch { throw new ApiError('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз', 0) }
+  catch { throw new ApiError(tr('Нет связи с сервером. Проверьте интернет и попробуйте ещё раз'), 0) }
   if (r.status === 401 && path !== '/auth/telegram') {
-    Object.assign(auth, {state: 'unauthenticated', token: '', user: null, error: 'Сессия закончилась: закройте приложение и откройте снова'});
+    Object.assign(auth, {state: 'unauthenticated', token: '', user: null, error: tr('Сессия закончилась: закройте приложение и откройте снова')});
     window.onAuthLost?.();
   }
-  if (!r.ok) throw new ApiError(typeof data.detail === 'string' ? data.detail : 'Проверьте заполненные поля', r.status);
+  if (!r.ok) throw new ApiError(typeof data.detail === 'string' ? tr(data.detail) : tr('Проверьте заполненные поля'), r.status);  // сервер пишет по-русски, переводим здесь
   if (method !== 'GET' && typeof cache !== 'undefined') cache.delete('/groups');  // список групп мог измениться
   return data;
 }
@@ -24,7 +24,7 @@ async function api(path, method = 'GET', body) {
 async function signIn() {
   tg?.ready(); tg?.expand();
   const initData = dev ? 'dev:' + dev : tg?.initData;
-  if (!initData) return Object.assign(auth, {state: 'unauthenticated', error: tg ? 'Откройте приложение через нашего бота в Telegram' : 'Не удалось загрузить Telegram. Откройте приложение через бота'});
+  if (!initData) return Object.assign(auth, {state: 'unauthenticated', error: tg ? tr('Откройте приложение через нашего бота в Telegram') : tr('Не удалось загрузить Telegram. Откройте приложение через бота')});
   try {
     const res = await api('/auth/telegram', 'POST', {init_data: initData});
     Object.assign(auth, {state: 'authenticated', token: res.token, user: res.user});

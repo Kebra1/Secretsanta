@@ -3,6 +3,7 @@ import hashlib, os, time
 from fastapi import Depends, Header, HTTPException, Request
 from .bot import send
 from .db import connect
+from .i18n import text, user_lang
 
 def db():
     con = connect()
@@ -47,11 +48,12 @@ def rate_limit(name: str, limit: int, window: int = 60):
             raise HTTPException(429, "Слишком много запросов, подождите минуту")
     return Depends(check)
 
-def notify(bg, con, user_ids, text):
+def notify(bg, con, user_ids, key, **params):
+    """Каждому на его языке. key: ключ из app/i18n.py, params: что подставить."""
     token = os.getenv("BOT_TOKEN")
     if not token:
         return
     for uid in user_ids:
-        row = con.execute("SELECT telegram_id FROM users WHERE id=?", (uid,)).fetchone()
+        row = con.execute("SELECT telegram_id,lang,language_code FROM users WHERE id=?", (uid,)).fetchone()
         if row:
-            bg.add_task(send, token, row["telegram_id"], text)
+            bg.add_task(send, token, row["telegram_id"], text(key, user_lang(row), **params))
