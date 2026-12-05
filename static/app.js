@@ -164,14 +164,14 @@ async function preview(token) {
 }
 
 // ---------- группа ----------
-function tree(lit, total) {  // картинку можно заменить в img/tree.png; огоньки рисуются поверх
-  const spots = [[170,610],[385,590],[262,480],[340,368],[232,298],[292,196]];
+function tree(lit, total) {  // картинку можно заменить в img/tree.webp; звёздочки прогресса рисуются поверх
+  const spots = [[215,590],[428,598],[185,428],[258,372],[408,292],[252,205]];
   const n = Math.min(total || 6, 6), on = total ? Math.round(lit / total * n) : 0;
   const s = document.createElement('div');
-  s.innerHTML = `<svg class="tree" viewBox="0 0 560 845" role="img" aria-label="Куплено подарков: ${+lit} из ${+total}">
-  <defs><radialGradient id="w"><stop stop-color="#ffd877"/><stop offset="1" stop-color="#ffd877" stop-opacity="0"/></radialGradient></defs>
-  <image href="img/tree.png" width="560" height="845"/>
-  ${spots.slice(0,n).map(([x,y],i) => i < on ? `<circle cx="${x}" cy="${y}" r="46" fill="url(#w)"/><circle cx="${x}" cy="${y}" r="17" fill="#fff3cc" stroke="#ffd877" stroke-width="4"/>` : `<circle cx="${x}" cy="${y}" r="15" fill="#fff4" stroke="#fffc" stroke-width="3"/>`).join('')}</svg>`;
+  s.innerHTML = `<svg class="tree" viewBox="0 0 600 882" role="img" aria-label="Куплено подарков: ${+lit} из ${+total}">
+  <defs><radialGradient id="w"><stop stop-color="#fff6d0"/><stop offset=".45" stop-color="#ffd877" stop-opacity=".75"/><stop offset="1" stop-color="#ffd877" stop-opacity="0"/></radialGradient></defs>
+  <image href="img/tree.webp" width="600" height="882"/>
+  ${spots.slice(0,n).map(([x,y],i) => i < on ? `<g class="spark"><circle cx="${x}" cy="${y}" r="52" fill="url(#w)"/><path transform="translate(${x} ${y})" d="M0-30Q4-4 30 0Q4 4 0 30Q-4 4-30 0Q-4-4 0-30Z" fill="#fff" stroke="#ffd877" stroke-width="2"/></g>` : `<circle cx="${x}" cy="${y}" r="15" fill="#0006" stroke="#fff" stroke-width="3" stroke-dasharray="6 5"/>`).join('')}</svg>`;
   return s;
 }
 const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qūpia Santa', width: 480, height: 420});

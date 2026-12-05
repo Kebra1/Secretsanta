@@ -75,3 +75,4 @@ nav .icon{width:28px;height:28px;background:currentColor;-webkit-mask:var(--ic) 
 body{background:#800a11}body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(#ff5a5a14,#00000033),url(img/bg.jpg) center top/430px repeat}
 html{background:#800a11}body{background:none}
 button.ghost{background:#5c0710cc}.card button.ghost,form button.ghost{background:none}.messenger .quick button{background:#f6e3dd}.card button.ghost.small{background:none}
+.tree{width:min(300px,84%)}.spark{animation:glow 2s ease-in-out infinite alternate}@keyframes glow{from{opacity:.7}}@media(prefers-reduced-motion:reduce){.spark{animation:none}}

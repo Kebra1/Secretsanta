@@ -1,3 +1,4 @@
+import mimetypes
 import asyncio, os, secrets, time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -32,6 +33,7 @@ async def lifespan(_):
     for t in tasks:
         t.cancel()
 
+mimetypes.add_type("image/webp", ".webp")  # не везде известен системе
 app = FastAPI(title="Qūpia Santa", lifespan=lifespan)
 
 origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip() and o.strip() != "*"]
