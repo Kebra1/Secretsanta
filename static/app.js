@@ -71,7 +71,6 @@ const daysLeft = d => Math.round((new Date(d) - new Date(todayISO())) / 86400e3)
 const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c;
 const countdown = d => { const n = daysLeft(d); return n > 0 ? `До вручения ${n} ${plural(n, 'день', 'дня', 'дней')}` : n === 0 ? 'Вручение сегодня!' : 'День вручения прошёл' };
 async function go(next, side) {
-  leaveWish();
   if (next === 'chat' && !side && g) side = ['santa', 'recipient', 'group'].find(k => g.unread[k]);  // открываем там, где есть новое
   tab = next; if (side) chatSide = side;
   if (!g || g.id !== gid) { await load(); return window.scrollTo(0, 0) }
@@ -294,7 +293,7 @@ async function render(soft) {
   const cancelled = g.status === 'CANCELLED';
   nav.hidden = cancelled; if (cancelled && tab !== 'wish') tab = 'tree';
   paintNav();
-  if (tab === 'wish') return myWishlist('', soft);
+  if (tab === 'wish') { await myWishlist('', soft); return tab === 'wish' && restoreWish() }
   if (tab === 'chat') return chat(chatSide, soft);
   if (tab === 'people') return screen(home, peopleTab());
   const at = tab, out = await (at === 'gift' ? giftTab(soft) : mainTab(soft));

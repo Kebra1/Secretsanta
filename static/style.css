@@ -170,3 +170,13 @@ form.about>b{color:var(--deep);font-size:16px}form.about .dont-list li button{ba
 /* «не дарить», размеры и доставка: отдельные карточки внутри одной формы */
 form.about{background:none;border:0;box-shadow:none;padding:0;gap:14px}.card.block{display:flex;flex-direction:column;gap:10px}.block h2.line{margin:0}.block p.sub,.block .date-hint{margin:0}
 form.about>.save-status{align-self:center}form.about>button{width:100%}
+
+/* форма желания: ссылки одной группой, фото второстепенно */
+.links{display:flex;flex-direction:column;gap:2px}.links>div{display:flex;flex-direction:column;gap:6px}.links>div:not(:empty){margin-top:4px}
+form .links>button.ghost{align-self:flex-end;min-height:40px;padding:0 4px;border:0;background:none;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+label.photo input{border:1.5px dashed var(--line);background:none;min-height:44px;font-size:13px;padding:8px}
+label.photo input::file-selector-button{font:700 13px var(--body);color:var(--red);background:var(--tint);border:0;border-radius:10px;padding:5px 10px;margin-right:8px}
+/* «+» рядом с «не дарить»: второстепенное действие */
+form .add-row button.add{background:#fffdf9;color:var(--red);border:1.5px solid #a3121f66;box-shadow:none}
+/* поле в фокусе прокручивается выше нижней панели */
+html{scroll-padding-bottom:110px}

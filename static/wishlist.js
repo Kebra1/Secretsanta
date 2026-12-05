@@ -37,7 +37,7 @@ function saveAbout(group, status) {
       if (address !== undefined && address.trim() !== kept?.address) await api(path + '/address', 'PUT', {address: address.trim()});
       if (drafts.get(group) === draft) drafts.delete(group);
       if (kept) Object.assign(kept, about, address === undefined ? {} : {address: address.trim()});
-      status.textContent = '✓ Все изменения сохранены'; toast('Изменения сохранены');
+      if (!drafts.has(group)) { status.textContent = '✓ Все изменения сохранены'; toast('Изменения сохранены') }
     } catch (e) { status.textContent = 'Не сохранено: ' + e.message }
   });
   return saving;
@@ -88,23 +88,35 @@ function aboutForm(w, onCount, ro) {
 }
 
 // незаконченное желание переживает перезагрузку приложения (пока искали ссылку в магазине)
-const wishKey = () => 'wishDraft:' + auth.user.id;
-const wishDraft = () => { try { return JSON.parse(localStorage.getItem(wishKey())) } catch { return null } };
+const wishKey = () => 'wishDraft:' + auth.user.id;  // внутри: по одному черновику на группу
+const wishDrafts = () => { try { const d = JSON.parse(localStorage.getItem(wishKey())) || {}; return d.gid ? {[d.gid]: d} : d } catch { return {} } };  // d.gid: прежний формат
+const wishDraft = group => wishDrafts()[group];
+function storeWishes(all) { localStorage.setItem(wishKey(), JSON.stringify(all)) }
 function keepWish(draft) {
-  try { localStorage.setItem(wishKey(), JSON.stringify(draft)) }
-  catch { try { localStorage.setItem(wishKey(), JSON.stringify({...draft, photo: undefined})) } catch {} }
+  const all = wishDrafts();
+  try { storeWishes({...all, [draft.gid]: draft}) }
+  catch { try { storeWishes({...all, [draft.gid]: {...draft, photo: undefined}}) } catch {} }
 }
-function forgetWish() { try { localStorage.removeItem(wishKey()) } catch {} }
-function leaveWish() { const d = wishDraft(); if (d?.open) keepWish({...d, open: false}) }
+function forgetWish(group) {  // без группы: все черновики (удаление аккаунта)
+  try { if (!group) return localStorage.removeItem(wishKey()); const all = wishDrafts(); delete all[group]; storeWishes(all) } catch {}
+}
+function leaveWish(group) { const d = wishDraft(group); if (d) keepWish({...d, open: false}) }
+async function restoreWish() {  // вернулись во вкладку «Хочу»: открываем незаконченную форму
+  const group = gid, d = wishDraft(group); if (!d?.open) return;
+  const w = cache.get(wishApi() + '/me'); if (!w?.editable) return;
+  const item = d.id ? w.items.find(i => i.id === d.id) : undefined;
+  if (d.id && !item) return forgetWish(group);
+  wishForm(item, d);
+}
 async function resumeWish() {  // при запуске: вернуть на форму, если её закрыли час назад или меньше
-  const d = wishDraft();
-  if (!d?.open || Date.now() - d.at > 3600e3) return false;
+  const d = Object.values(wishDrafts()).filter(x => x?.open).sort((a, b) => b.at - a.at)[0];
+  if (!d || Date.now() - d.at > 3600e3) return false;
   try {
     g = await api('/groups/' + d.gid); cache.set('/groups/' + d.gid, g); gid = d.gid; tab = 'wish';
     const w = await api(wishApi() + '/me'), item = d.id ? w.items.find(i => i.id === d.id) : undefined;
     if (!w.editable || d.id && !item) throw 0;
     nav.hidden = false; paintNav(); wishForm(item, d); return true;
-  } catch { forgetWish(); return false }
+  } catch { forgetWish(d.gid); return false }
 }
 
 async function myWishlist(saved = '', soft) {
@@ -121,9 +133,9 @@ async function myWishlist(saved = '', soft) {
     const summary = card(el('div', {class: 'counts'}, el('div', {class: 'count'}, el('b', {}, n), el('span', {}, plural(n, 'желание', 'желания', 'желаний'))), jump),
       !ro && el('div', {class: 'meter', 'aria-hidden': 'true'}, el('i', {style: `width:${n * 5}%`})),
       !ro && el('p', {class: 'sub'}, n < 20 ? `Можно добавить ещё ${20 - n}` : 'Список полон: 20 из 20'));
-    const d = wishDraft(), unfinished = !ro && d?.gid === w.group_id && (d.title || d.comment || d.link0) &&
+    const d = wishDraft(w.group_id), unfinished = !ro && d && (d.title || d.comment || d.link0) &&
       card(el('b', {}, 'Есть незаконченное желание'), el('p', {class: 'sub'}, d.title || d.comment || d.link0),
-        btn('Продолжить', () => wishForm(w.items.find(i => i.id === d.id), d), 'primary'), btn('Удалить черновик', async () => { forgetWish(); await myWishlist() }, 'ghost'));
+        btn('Продолжить', () => wishForm(w.items.find(i => i.id === d.id), d), 'primary'), btn('Удалить черновик', async () => { forgetWish(w.group_id); await myWishlist() }, 'ghost'));
     screen(g.status === 'CANCELLED' ? async () => { tab = 'tree'; await load() } : home,
       el('h1', {}, 'Мои желания'), el('p', {class: 'on-red'}, w.group_name),
       saved && el('div', {class: 'card ok', role: 'status'}, saved), ro && card('Наступил день вручения или группа закрыта: желания можно только читать.'),
@@ -150,23 +162,24 @@ function wishForm(item, restored) {
   let count = extra.length + 1;
   const add = el('button', {type: 'button', class: 'ghost small', onclick: () => { more.append(link(count++)); add.hidden = count > 2 }}, '+ ещё ссылка');
   add.hidden = count > 2;
-  const close = async () => { forgetWish(); await myWishlist() };
+  const group = gid, close = async () => { forgetWish(group); await myWishlist() };
   const f = form([field('Название', 'title', {maxlength: 150, value: saved('title', item?.title || '')}), area('Комментарий', 'comment', saved('comment', item?.comment || ''), 500, 'Цвет, модель, пожелания'),
-    link(0, saved('link0', item?.url || '')), more, add, el('label', {}, 'Фото (необязательно)', file), preview, drop], item ? 'Сохранить' : 'Добавить', async d => {
+    el('div', {class: 'links'}, link(0, saved('link0', item?.url || '')), more, add), el('label', {class: 'photo'}, 'Фото (необязательно)', file), preview, drop], item ? 'Сохранить' : 'Добавить', async d => {
       if (!d.title.trim()) throw new Error('Введите название');
       const body = {title: d.title, comment: d.comment, url: normalizeLink(d.link0), extra_links: [d.link1, d.link2].map(normalizeLink).filter(Boolean)};
       if (photo !== undefined) body.photo = photo;
       await api(wishApi() + '/me/items' + (item ? '/' + item.id : ''), item ? 'PATCH' : 'POST', body);
       if (item) photos.delete(item.id);
-      forgetWish(); toast(item ? 'Изменения сохранены' : 'Желание добавлено'); await myWishlist();
+      forgetWish(group); toast(item ? 'Изменения сохранены' : 'Желание добавлено'); await myWishlist();
     });
   function remember() {
     const d = Object.fromEntries(new FormData(f));
-    keepWish({gid, id: item?.id, title: d.title, comment: d.comment, link0: d.link0, link1: d.link1, link2: d.link2, photo, open: true, at: Date.now()});
+    keepWish({gid: group, id: item?.id, title: d.title, comment: d.comment, link0: d.link0, link1: d.link1, link2: d.link2, photo, open: true, at: Date.now()});
   }
+  f.classList.add('wish-form');
   f.oninput = remember;
   if (restored) remember();
-  screen(async () => { leaveWish(); await myWishlist() }, el('h1', {}, item ? 'Изменить желание' : 'Новое желание'),
+  screen(async () => { leaveWish(group); await myWishlist() }, el('h1', {}, item ? 'Изменить желание' : 'Новое желание'),
     el('p', {class: 'on-red hint'}, 'Набранное сохранится, даже если свернуть приложение'), f, btn('Отмена', close, 'ghost'));
 }
 
