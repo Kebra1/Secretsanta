@@ -208,7 +208,7 @@ button.talk{background:linear-gradient(#17737f,#0f545d);color:#fff;border:1.5px 
 
 /* «Вы дарите»: белая карточка, всё по центру, строки близко */
 .card.fancy.who-card{text-align:center;padding:16px;display:flex;flex-direction:column;align-items:center;gap:2px}
-.who-card p{margin:0}.who-card .sub{font-size:14px;font-weight:500;color:var(--muted)}.who-card .name{font-size:30px;font-weight:700;line-height:1.2;color:var(--deep);overflow-wrap:anywhere}
+.who-card p{margin:0}.who-card .sub{font-size:19px;font-weight:600;color:var(--muted)}.who-card .name{font-size:34px;font-weight:700;line-height:1.2;color:var(--deep);overflow-wrap:anywhere}
 /* шрифты: главное жирное, дополнительное обычное */
 .wants li b,.onelist>.card b{font-weight:800;font-size:16px;color:var(--ink)}
 .wants li .sub,.onelist .sub,.letter section p,.block p.sub,.date-hint,.list-hint{font-weight:500}
