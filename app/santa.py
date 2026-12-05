@@ -1,7 +1,7 @@
 """Детали группы, жеребьёвка, анонимный чат, статусы и раскрытие пар."""
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks
-from .chats import mark_read, read_group, unread, write_group
+from .chats import last_read, mark_read, read_group, unread, write_group
 from pydantic import BaseModel, ConfigDict, Field
 from .deps import DB, ME, notify, rate_limit
 from .draw import DrawImpossible
@@ -142,7 +142,14 @@ def chat(gid: UUID, side: str, seen: bool = False, u=ME, con=DB):
     if seen and incoming:
         mark_read(con, str(gid), u["id"], side, incoming[-1])
     # наружу не уходят ни id пары, ни id собеседника
-    return [{"mine": bool(r["from_santa"]) == (side == "recipient"), "text": r["text"], "at": r["at"]} for r in rows]
+    # докуда прочитал собеседник; сам он наружу не называется
+    other, theirs = (p["giver"], "recipient") if side == "santa" else (p["receiver"], "santa")
+    seen_by_them = last_read(con, str(gid), other, theirs)
+    out = []
+    for r in rows:
+        mine = bool(r["from_santa"]) == (side == "recipient")
+        out.append({"mine": mine, "text": r["text"], "at": r["at"], **({"read": r["id"] <= seen_by_them} if mine else {})})
+    return out
 
 @router.post("/groups/{gid}/chat/{side}")
 def post_msg(gid: UUID, side: str, body: MsgIn, bg: BackgroundTasks, u=ME, con=DB):

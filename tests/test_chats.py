@@ -57,3 +57,24 @@ def test_one_telegram_push_until_read_and_names_group(user, monkeypatch):
     for text in ("a", "b"):
         user(2)("POST", f"/groups/{gid}/chat/group", json={"text": text})
     assert len(sent) == 1 and "«Офис»" in sent[0]
+
+def test_read_ticks(user):
+    gid, _ = group(user, 3)
+    user(1)("POST", f"/groups/{gid}/draw")
+    user(1)("POST", f"/groups/{gid}/chat/recipient", json={"text": "привет"})
+    mine = lambda: user(1)("GET", f"/groups/{gid}/chat/recipient").json()[0]["read"]
+    assert mine() is False
+    receiver = next(n for n in (2, 3) if news(user, n))
+    user(receiver)("GET", f"/groups/{gid}/chat/santa")  # предзагрузка не ставит вторую галочку
+    assert mine() is False
+    got = user(receiver)("GET", f"/groups/{gid}/chat/santa?seen=1").json()
+    assert mine() is True and "read" not in got[0]
+
+def test_group_ticks_need_everyone(user):
+    gid, _ = group(user, 3)
+    user(1)("POST", f"/groups/{gid}/chat/group", json={"text": "всем"})
+    mine = lambda: user(1)("GET", f"/groups/{gid}/chat/group").json()[0]["read"]
+    user(2)("GET", f"/groups/{gid}/chat/group?seen=1")
+    assert mine() is False
+    user(3)("GET", f"/groups/{gid}/chat/group?seen=1")
+    assert mine() is True

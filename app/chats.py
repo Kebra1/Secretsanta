@@ -58,7 +58,10 @@ def read_group(con, gid, u, seen):
     rows = group_rows(con, gid)
     if seen and rows:
         mark_read(con, gid, u["id"], "group", rows[-1]["id"])
-    return [{"mine": r["user_id"] == u["id"], "name": r["name"], "text": r["text"], "at": r["at"]} for r in rows]
+    others = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=? AND user_id!=?", (gid, u["id"])).fetchall()]
+    by_all = min((last_read(con, gid, i, "group") for i in others), default=0)  # две галочки, когда прочитали все
+    return [{"mine": r["user_id"] == u["id"], "name": r["name"], "text": r["text"], "at": r["at"],
+             **({"read": r["id"] <= by_all} if r["user_id"] == u["id"] else {})} for r in rows]
 
 def write_group(con, bg, gid, u, text):
     from .santa import active

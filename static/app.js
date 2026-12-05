@@ -325,6 +325,8 @@ function giftTab() {
 }
 // время из базы приходит в UTC: «2026-12-05 10:00:00» или с «+00»
 const clock = at => { const d = new Date(String(at).replace(' ', 'T').replace(/(\+00(:00)?|Z)?$/, 'Z')); return isNaN(d) ? '' : d.toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) };
+// одна галочка: отправлено, две: прочитано
+const ticks = read => el('span', {class: 'ticks' + (read ? ' read' : ''), role: 'img', 'aria-label': read ? 'Прочитано' : 'Отправлено'}, read ? '✓✓' : '✓');
 async function chat(side, soft) {
   const common = side === 'group', mySanta = side === 'santa';
   const sw = (key, text) => { const b = btn(text, () => go('chat', key), 'ghost small'); b.append(count(g.unread[key]) || ''); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
@@ -346,7 +348,7 @@ async function chat(side, soft) {
     }
     const now = JSON.stringify(m); if (now === seen) return; seen = now;
     m.filter(x => x.mine).forEach(x => used.add(x.text)); paintQuick();  // отправленные подсказки больше не предлагаем
-    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, common && !x.mine && el('b', {class: 'who'}, x.name), el('span', {}, x.text), el('time', {}, clock(x.at))))
+    list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, common && !x.mine && el('b', {class: 'who'}, x.name), el('span', {}, x.text), el('time', {}, clock(x.at), x.mine && ticks(x.read))))
       : [el('p', {class: 'empty'}, empty)]));
     requestAnimationFrame(() => list.scrollTop = list.scrollHeight);
   };
@@ -366,7 +368,7 @@ async function chat(side, soft) {
     mySanta && receivedButton());
   list.scrollTop = list.scrollHeight;
   if (had) refresh().catch(() => {});
-  timer = setInterval(() => refresh().catch(() => {}), 4000);
+  timer = setInterval(() => document.hidden || refresh().catch(() => {}), 4000);  // свёрнутое приложение не «читает»
 }
 
 function snow() {  // редкий снег вразнобой, без «сетки»

@@ -134,3 +134,4 @@ div.count,.card button.count{font-family:var(--body);background:var(--tint);colo
 .preview{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;max-width:100%;padding-right:20px}
 .switch{grid-template-columns:repeat(3,1fr);gap:6px}.switch button{padding:0 6px;font-size:13px;position:relative}.switch button .count-pill{position:absolute;top:-6px;right:-3px}
 .messenger .msg .who{display:block;font-size:12px;color:var(--red)}
+.ticks{margin-left:5px;font-weight:800;letter-spacing:-4px;padding-right:4px}.msg time{opacity:1;color:#ffffffb3}.msg:not(.mine) time{color:#8a7274}.ticks.read{color:#ffd98a}
