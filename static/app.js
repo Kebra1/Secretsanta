@@ -77,8 +77,9 @@ async function go(next, side) {
   await guard(() => render(true), load); window.scrollTo(0, 0); revalidate();
 }
 async function revalidate() {
-  const id = gid, at = shows, path = '/groups/' + id, wish = path + '/wishlist/me';
-  const withWish = (tab === 'wish' || tab === 'tree' && g.status === 'OPEN') && cache.has(wish), before = cache.get(wish);
+  const id = gid, at = shows, path = '/groups/' + id;
+  const wish = path + (tab === 'gift' ? '/wishlist/recipient' : '/wishlist/me');  // письмо, которое видно на этой вкладке
+  const withWish = (tab === 'wish' || tab === 'gift' || tab === 'tree' && g.status === 'OPEN') && cache.has(wish), before = cache.get(wish);
   try {
     const [fresh, w] = await Promise.all([api(path), withWish && api(wish)]);
     if (id !== gid || at !== shows) return;
@@ -89,7 +90,7 @@ async function revalidate() {
 }
 function prefetch() {  // заранее загружаем то, что понадобится на соседних вкладках
   const path = '/groups/' + gid;
-  [path + '/wishlist/me', path + '/chat/group', ...(g.recipient ? [path + '/chat/santa', path + '/chat/recipient'] : [])].forEach(p => read(p, true).catch(() => {}));
+  [path + '/wishlist/me', path + '/chat/group', ...(g.recipient ? [path + '/wishlist/recipient', path + '/chat/santa', path + '/chat/recipient'] : [])].forEach(p => read(p, true).catch(() => {}));
 }
 const loading = (text = 'Загружаем…') => view.replaceChildren(el('div', {class: 'loader', role: 'status'}, el('div', {class: 'spin'}), text));
 function problem(title, text, retry) { nav.hidden = true; screen(null, el('h1', {}, title), card(text), retry && btn('Попробовать ещё раз', retry, 'primary')) }
@@ -275,7 +276,7 @@ async function render(soft) {
   if (tab === 'wish') return myWishlist('', soft);
   if (tab === 'chat') return chat(chatSide, soft);
   if (tab === 'people') return screen(home, peopleTab());
-  if (tab === 'gift') return screen(home, giftTab());
+  if (tab === 'gift') { const out = await giftTab(soft); return tab === 'gift' && screen(home, out) }
   screen(home, await mainTab(soft));
 }
 function paintNav() {
@@ -354,14 +355,17 @@ function peopleTab() {
   if (!g.is_owner && open) out.push(btn('Выйти из группы', async () => { if (await ask('Выйти из группы?')) { await api(`/groups/${gid}/membership/me`, 'DELETE'); await home() } }, 'ghost'));
   return out;
 }
-function giftTab() {
+async function giftTab(soft) {
   const r = g.recipient, out = [head('Кому я дарю'), el('p', {class: 'on-red'}, g.name)];
-  if (!r) return [...out, info('Пока секрет', `Имя получателя появится здесь после жеребьёвки (${day(g.draw_date)} в 20:00). А пока напишите своё письмо.`, btn('Написать письмо', () => go('wish')))];
-  out.push(el('div', {class: 'card fancy'}, el('p', {class: 'sub'}, 'Вы Qūpia Santa для'), el('p', {class: 'name'}, r.name), el('p', {class: 'sub'}, 'Бюджет: ' + budget(g))),
-    btn('Что хочет получить', recipientWishlist, 'primary', 'scroll'),
-    btn('Спросить анонимно', () => go('chat', 'recipient'), '', 'chat'),
-    r.bought ? el('div', {class: 'card ok'}, line('check', 'Подарок куплен')) : btn('Отметить: подарок куплен', async () => { if (await ask('Подарок точно куплен? Отменить отметку нельзя.')) { await api(`/groups/${gid}/bought`, 'POST'); await load() } }, 'ghost', 'check'),
-    assistant('gift'));
+  if (!r) return [...out, info('Пока секрет', `Имя получателя появится здесь после жеребьёвки (${day(g.draw_date)} в 20:00). А пока напишите своё письмо.`, btn('Написать письмо', () => go('wish'), 'primary', 'scroll'))];
+  const letter = await read(wishApi() + '/recipient', soft);
+  const buy = async () => { if (await ask('Подарок точно куплен? Отменить отметку нельзя.')) { await api(`/groups/${gid}/bought`, 'POST'); await load() } };
+  const talk = btn('Спросить анонимно', () => go('chat', 'recipient'), '', 'chat'); talk.append(count(g.unread.recipient) || '');
+  out.push(el('div', {class: 'card fancy who-card'}, el('p', {class: 'sub'}, 'Вы Qūpia Santa для'), el('p', {class: 'name'}, r.name),
+      el('div', {class: 'tags'}, el('span', {}, 'Бюджет: ' + budget(g)), el('span', {}, countdown(g.exchange_date)))),
+    recipientLetter(letter),
+    r.bought ? el('div', {class: 'card ok'}, line('check', 'Подарок куплен')) : btn('Подарок куплен', buy, 'primary', 'check'),
+    talk, assistant('gift'));
   return out;
 }
 // время из базы приходит в UTC: «2026-12-05 10:00:00» или с «+00»

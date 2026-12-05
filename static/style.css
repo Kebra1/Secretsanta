@@ -140,3 +140,14 @@ form .sub{color:var(--muted)}
 .ideas{display:flex;flex-direction:column;gap:8px}.ideas:empty{display:none}.idea{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 .idea .price{align-self:flex-start;font-size:12px;font-weight:800;color:#14573a;background:#e4f5ea;border-radius:10px;padding:2px 8px}.idea .chips{align-items:center}.card .idea .chips button{width:auto;min-height:36px;margin:0;font-size:13px}
 .idea a.chip{padding:8px 12px}.note{font-size:11px;color:var(--muted);margin-top:8px}.card>.date-chips{margin:8px 0 4px}
+
+/* вкладка «Дарю»: сначала письмо получателя, потом действия */
+.who-card{text-align:center;padding:14px 16px}.who-card .name{margin:2px 0 8px}
+.tags{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}.tags span{background:var(--tint);border:1px solid var(--line);border-radius:12px;padding:4px 10px;font-size:13px;font-weight:700}
+.letter h2.line{margin:0 0 4px}.wants{list-style:none;margin:0;padding:0;counter-reset:w}
+.wants li{display:flex;gap:12px;align-items:flex-start;padding:12px 0;counter-increment:w;flex-wrap:wrap}.wants li+li{border-top:1px solid var(--line)}
+.wants li::before{content:counter(w);flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--red);color:#fff;font-size:13px;font-weight:800}
+.wants li b{font-size:16px}.thumb{order:2;width:64px;height:64px;object-fit:cover;border-radius:14px;border:1.5px solid var(--gold);cursor:pointer}.thumb.open{order:3;width:100%;height:auto}
+.letter section{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}.letter h3{margin:0 0 6px;font:800 13px var(--body);color:var(--muted)}
+.nos{display:flex;flex-wrap:wrap;gap:6px}.nos span{background:var(--tint);color:var(--red);border:1px solid #a3121f22;border-radius:12px;padding:5px 11px;font-weight:700;font-size:13px;overflow-wrap:anywhere;max-width:100%}
+.card.letter section button{width:auto;margin:8px 0 0}

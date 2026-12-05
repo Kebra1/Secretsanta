@@ -144,15 +144,22 @@ function wishForm(item) {
     }), btn('Отмена', () => myWishlist(), 'ghost'));
 }
 
-async function recipientWishlist() {
-  clearInterval(timer);
-  await guard(async () => {
-    const w = await api(wishApi() + '/recipient');
-    screen(load, el('h1', {}, w.recipient_name), el('p', {class: 'on-red'}, 'Письмо вашего получателя · ' + w.group_name),
-      el('h2', {}, 'Хочет получить'), w.items.length ? w.items.map(i => wishCard(i)) : card('Получатель пока ничего не добавил.'),
-      el('h2', {}, 'Не дарить'), card(splitDont(w.dont_gift).length ? dontList(splitDont(w.dont_gift)) : el('p', {}, 'Ничего не указано'), w.sizes && el('p', {}, 'Размеры: ' + w.sizes)),
-      w.address && [el('h2', {}, 'Адрес доставки'), card(el('p', {class: 'multiline'}, w.address), el('p', {class: 'sub'}, 'Не передавайте адрес другим людям.'),
-        btn('Скопировать адрес', async () => { try { await navigator.clipboard.writeText(w.address); say('Адрес скопирован') } catch { say('Выделите адрес и скопируйте вручную') } }, 'ghost'))],
-      btn('Обновить', recipientWishlist, 'ghost'));
-  }, recipientWishlist);
+// письмо получателя: показывается прямо на вкладке «Дарю»
+function letterItem(item) {
+  const links = [item.url, ...item.extra_links].filter(l => /^https?:\/\//.test(l));
+  const photo = item.has_photo && wishPhoto(item);
+  if (photo) { photo.className = 'thumb'; photo.onclick = () => photo.classList.toggle('open') }
+  return el('li', {}, photo, el('div', {class: 'grow'}, el('b', {}, item.title), item.comment && el('p', {class: 'sub multiline'}, item.comment),
+    el('div', {class: 'chips'}, links.map(l => el('a', {class: 'chip', href: l, target: '_blank', rel: 'noopener noreferrer'}, host(l))),
+      !links.length && el('a', {class: 'chip', href: market(item.title), target: '_blank', rel: 'noopener noreferrer'}, 'Найти на Kaspi'))));
+}
+function recipientLetter(w) {
+  const dont = splitDont(w.dont_gift);
+  const copy = async () => { try { await navigator.clipboard.writeText(w.address); say('Адрес скопирован') } catch { say('Выделите адрес и скопируйте вручную') } };
+  return el('div', {class: 'card letter'}, title2('scroll', 'Хочет получить'),
+    w.items.length ? el('ol', {class: 'wants'}, w.items.map(letterItem)) : el('p', {class: 'sub'}, 'Пока ничего не написано. Можно спросить анонимно или взять идею у помощника.'),
+    dont.length > 0 && el('section', {}, el('h3', {}, 'Не дарить'), el('div', {class: 'nos'}, dont.map(t => el('span', {}, t)))),
+    w.sizes && el('section', {}, el('h3', {}, 'Размеры'), el('p', {class: 'multiline'}, w.sizes)),
+    w.address && el('section', {}, el('h3', {}, 'Адрес доставки'), el('p', {class: 'multiline'}, w.address), el('p', {class: 'sub'}, 'Не передавайте адрес другим людям.'),
+      btn('Скопировать адрес', copy, 'ghost small')));
 }
