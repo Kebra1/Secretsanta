@@ -136,3 +136,7 @@ div.count,.card button.count{font-family:var(--body);background:var(--tint);colo
 .messenger .msg .who{display:block;font-size:12px;color:var(--red)}
 .ticks{margin-left:5px;font-weight:800;letter-spacing:-4px;padding-right:4px}.msg time{opacity:1;color:#ffffffb3}.msg:not(.mine) time{color:#8a7274}.ticks.read{color:#ffd98a}
 form .sub{color:var(--muted)}
+.card .date-chips button.date-chip{width:auto;min-height:36px;padding:6px 12px;font-size:13px;margin:0;background:var(--tint);color:var(--red);border:0;box-shadow:none}
+.ideas{display:flex;flex-direction:column;gap:8px}.ideas:empty{display:none}.idea{background:#fff;border:1px solid var(--line);border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.idea .price{align-self:flex-start;font-size:12px;font-weight:800;color:#14573a;background:#e4f5ea;border-radius:10px;padding:2px 8px}.idea .chips{align-items:center}.card .idea .chips button{width:auto;min-height:36px;margin:0;font-size:13px}
+.idea a.chip{padding:8px 12px}.note{font-size:11px;color:var(--muted);margin-top:8px}.card>.date-chips{margin:8px 0 4px}

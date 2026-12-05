@@ -232,15 +232,38 @@ function tree(lit, total) {  // картинку можно заменить в 
   return s;
 }
 const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qūpia Santa', width: 480, height: 420});
+const advice = new Map();  // идеи переживают переключение вкладок
+const market = title => 'https://kaspi.kz/shop/search/?text=' + encodeURIComponent(title);
 function assistant(mode) {
-  const out = el('div', {class: 'answer', 'aria-live': 'polite'});
-  const text = el('input', {maxlength: 300, placeholder: mode === 'gift' ? 'Что ещё знаете о человеке?' : 'Например: люблю кофе, книги и футбол'});
-  const id = gid;
-  return card(title2('spark', 'ИИ-помощник'), el('p', {class: 'sub'}, mode === 'gift' ? 'Подскажет идеи подарка в рамках бюджета' : 'Поможет придумать, что попросить у Санты'),
-    text, btn(mode === 'gift' ? 'Подсказать подарок' : 'Подсказать желания', async () => {
-      out.textContent = 'Думаю… это займёт несколько секунд';
-      try { out.textContent = (await api(`/groups/${id}/ai`, 'POST', {mode, text: text.value})).answer } catch (e) { out.textContent = ''; throw e }
-    }, 'primary', 'spark'), out);
+  const gift = mode === 'gift', id = gid, key = id + mode + (gift ? g.recipient.name : '');
+  const state = advice.get(key) || advice.set(key, {text: '', ideas: [], answer: '', seen: []}).get(key);
+  const out = el('div', {class: 'ideas', 'aria-live': 'polite'});
+  const text = el('input', {maxlength: 300, placeholder: gift ? 'Что ещё знаете о человеке?' : 'Например: люблю кофе, книги и футбол', 'aria-label': 'Подсказка для помощника'});
+  text.value = state.text; text.oninput = () => state.text = text.value;
+  const chips = el('div', {class: 'date-chips'}, (gift ? ['Что-то практичное', 'Что-то необычное', 'Подешевле', 'Своими руками'] : ['Люблю кофе и книги', 'Увлекаюсь спортом', 'Для учёбы и работы', 'Для дома'])
+    .map(t => el('button', {type: 'button', class: 'date-chip', onclick: () => { text.value = state.text = [text.value.trim(), t.toLowerCase()].filter(Boolean).join(', ').slice(0, 300) }}, t)));
+  const add = idea => async () => {
+    await api(`/groups/${id}/wishlist/me/items`, 'POST', {title: idea.title, comment: idea.why});
+    await myWishlist('✓ Желание добавлено');
+  };
+  const paint = () => {
+    out.replaceChildren(...state.ideas.map(i => el('div', {class: 'idea'}, el('b', {}, i.title), i.price && el('span', {class: 'price'}, i.price), i.why && el('p', {}, i.why),
+      el('div', {class: 'chips'}, el('a', {class: 'chip', href: market(i.title), target: '_blank', rel: 'noopener noreferrer'}, 'Найти на Kaspi'),
+        !gift && btn('В письмо', add(i), 'ghost small', 'plus')))),
+      ...[state.answer && el('p', {class: 'answer'}, state.answer), (state.ideas.length || state.answer) && el('p', {class: 'sub'}, 'Идеи придумал ИИ: цены и наличие проверьте в магазине.')].filter(Boolean));
+    go_.lastChild.textContent = state.ideas.length ? 'Ещё идеи' : gift ? 'Подсказать подарок' : 'Подсказать желания';
+  };
+  const go_ = btn('', async () => {
+    const wait = el('p', {class: 'sub'}, 'Думаю… это займёт несколько секунд'); out.prepend(wait);
+    try {
+      const r = await api(`/groups/${id}/ai`, 'POST', {mode, text: text.value, avoid: state.seen.slice(-20)});
+      state.ideas = r.ideas; state.answer = r.answer; state.seen.push(...r.ideas.map(i => i.title)); paint();
+    } finally { wait.remove() }
+  }, 'primary', 'spark');
+  go_.append('');
+  paint();
+  return card(title2('spark', 'ИИ-помощник'), el('p', {class: 'sub'}, gift ? 'Идеи по письму получателя и в рамках бюджета' : 'Поможет придумать, что попросить у Санты'),
+    chips, text, go_, out, el('p', {class: 'note'}, 'В ИИ уходят желания, «не дарить», размеры, бюджет и ваша подсказка. Имена и адрес не отправляются.'));
 }
 async function openGroup(id, to = 'tree', side = 'group') { gid = id; tab = to; chatSide = side; loading(); await load(); window.scrollTo(0, 0); if (g?.id === id) prefetch() }
 async function load() { await guard(async () => { g = await read('/groups/' + gid); await render() }, load) }

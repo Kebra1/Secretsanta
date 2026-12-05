@@ -70,7 +70,8 @@ PUT /me/order, GET /recipient, GET /items/{item_id}/photo.
 ## ИИ-помощник
 Работает на Gemini: добавьте GEMINI_API_KEY в переменные окружения. В модель уходят желания, «не дарить», размеры, бюджет
 и текст запроса, без имён и id. На бесплатном тарифе Google может использовать запросы для улучшения своих продуктов.
-POST /api/groups/{id}/ai {mode: gift|wish, text}
+POST /api/groups/{id}/ai {mode: gift|wish, text, avoid} → {ideas: [{title, price, why}], answer}.
+Ссылки на поиск в Kaspi строит приложение, из ответа модели ссылки не берутся.
 
 ## Ещё не сделано
 KZ/EN, фото-благодарность дарителю.
