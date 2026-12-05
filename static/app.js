@@ -85,7 +85,7 @@ async function revalidate() {
     if (id !== gid || at !== shows) return;
     const changed = !same(fresh, g) || withWish && !same(w, before);
     g = fresh; cache.set(path, fresh); if (withWish) cache.set(wish, w);
-    if (changed && !typing() && !drafts.has(id)) await render(true);
+    if (changed && !typing() && !drafts.has(id) && !view.querySelector('.wish-form')) await render(true);  // открытую форму не пересоздаём
   } catch { if (id === gid && at === shows) await load() }
 }
 function prefetch() {  // заранее загружаем то, что понадобится на соседних вкладках
@@ -142,9 +142,9 @@ const GUIDE = [
   ['plus', 'Соберите группу', 'Организатор создаёт группу, задаёт бюджет и даты и отправляет друзьям ссылку. Нужно минимум 3 человека.'],
   ['scroll', 'Заполните «Хочу»', 'Это ваш список желаний («письмо Санте»): что порадует, чего не дарить, размеры и, по желанию, адрес. Его увидит только тот, кто дарит вам.'],
   ['spark', 'Жеребьёвка', 'Приложение случайно распределяет, кто кому дарит. Это происходит в назначенный день в 20:00 или по кнопке организатора. Пары не видит даже организатор.'],
-  ['gift', 'Вкладка «Дарю»', 'Здесь имя вашего получателя и всё, что он хочет. Не знаете, что выбрать? Спросите ИИ-помощника.'],
+  ['gift', 'Вкладка «Дарю»', 'Здесь имя вашего получателя, что он хочет и чего не хочет. Не знаете, что выбрать? Спросите ИИ-помощника.'],
   ['chat', 'Чаты', '«Общий» видят все. «Мой Санта» и «Кому дарю» анонимные: можно уточнить размер или цвет, не раскрывая, кто дарит.'],
-  ['check', 'Отметки', 'Купили подарок: нажмите «Подарок куплен». Получили свой: «Мне вручили подарок». Остальные видят только счётчик, без имён.'],
+  ['check', 'Отметки', 'На «Главной»: купили подарок, нажмите «Подарок куплен». Получили свой: «Мне вручили подарок». Остальные видят только счётчик, без имён.'],
   ['santa', 'Раскрытие', 'В день вручения или когда все получили подарки каждый Санта решает, раскрыться ли. Без согласия имя не узнает никто.']];
 function guide(back) {
   const was = nav.hidden;
@@ -379,8 +379,7 @@ async function pairsScreen() {
 }
 function peopleTab() {
   const open = g.status === 'OPEN', nm = id => g.members.find(m => m.id === id)?.name;
-  const talk = btn('Общий чат группы', () => go('chat', 'group'), '', 'chat'); talk.append(count(g.unread.group) || '');
-  const out = [head('Группа'), el('p', {class: 'on-red'}, g.name), open && btn('Пригласить друзей', inviteScreen, 'primary', 'plus'), g.status !== 'CANCELLED' && talk,
+  const out = [head('Группа'), el('p', {class: 'on-red'}, 'Группа: ' + g.name), open && btn('Пригласить друзей', inviteScreen, 'primary', 'plus'),
     el('h2', {}, `Участники · ${g.members.length}`), card(g.members.map(m => el('div', {class: 'row member'},
       el('div', {class: 'left'}, avatar(m), m.name, m.id === auth.user.id && el('span', {class: 'sub'}, '(вы)'), m.role === 'OWNER' && badge('Организатор')),
       g.is_owner && open && m.role !== 'OWNER' && btn('Убрать', async () => { if (await ask(`Убрать участника ${m.name}?`)) { await api(`/groups/${gid}/members/${m.id}`, 'DELETE'); await load() } }, 'ghost small'))))];
@@ -401,14 +400,13 @@ function peopleTab() {
   return out;
 }
 async function giftTab(soft) {
-  const r = g.recipient, out = [head('Кому я дарю'), el('p', {class: 'on-red'}, g.name)];
+  const r = g.recipient, out = [head('Кому я дарю'), el('p', {class: 'on-red'}, 'Группа: ' + g.name)];
   if (!r) return [...out, info('Пока секрет', `Здесь появится имя человека, которому вы дарите, и список того, что он хочет. Это произойдёт после жеребьёвки (${day(g.draw_date)} в 20:00). А пока заполните свой список желаний, чтобы ваш Санта знал, что подарить вам.`,
     btn('Заполнить мои желания', () => go('wish'), 'primary', 'scroll'), btn('Как это работает', () => guide(load), 'ghost'))];
   const letter = await read(wishApi() + '/recipient', soft);
   const talk = btn('Спросить анонимно', () => go('chat', 'recipient'), 'talk', 'chat'); talk.append(count(g.unread.recipient) || '');
-  out.push(el('div', {class: 'card fancy who-card'}, el('p', {class: 'sub'}, 'Вы Qūpia Santa для'), el('p', {class: 'name'}, r.name),
-      el('div', {class: 'tags'}, el('span', {}, 'Бюджет: ' + budget(g)), el('span', {}, countdown(g.exchange_date)))),
-    recipientLetter(letter), talk, myGifts(), assistant('gift'));
+  out.push(el('div', {class: 'card fancy who-card'}, el('p', {class: 'sub'}, 'Вы дарите'), el('p', {class: 'name'}, r.name)),
+    ...recipientLetter(letter), talk, assistant('gift'));
   return out;
 }
 // время из базы приходит в UTC: «2026-12-05 10:00:00» или с «+00»

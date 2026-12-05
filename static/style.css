@@ -152,8 +152,6 @@ form .sub{color:var(--muted)}
 .nos{display:flex;flex-wrap:wrap;gap:6px}.nos span{background:var(--tint);color:var(--red);border:1px solid #a3121f22;border-radius:12px;padding:5px 11px;font-weight:700;font-size:13px;overflow-wrap:anywhere;max-width:100%}
 .card.letter section button{width:auto;margin:8px 0 0}
 
-/* спокойный фон, чтобы заголовки и кнопки не сливались с орнаментом */
-body::before{background:linear-gradient(#2b0306 0,#430509f2 130px,#4a060be6 320px,#2e0307f0),url(img/bg.jpg) center top/430px repeat}
 main>h1,main>.row>h1{color:#fff1cf}main>h2,.brand{color:#fff1cf}main>h2{border-left:4px solid var(--gold2);padding-left:10px}main>h2.line{border:0;padding-left:0}
 /* зелёный: «отметить сделанное», белый: «написать» */
 .card button.confirm,button.confirm{background:linear-gradient(#1c8a57,#116640);color:#fff;border:1.5px solid #bfe8d2;box-shadow:0 5px 14px #0a3d2640}
@@ -180,3 +178,39 @@ label.photo input::file-selector-button{font:700 13px var(--body);color:var(--re
 form .add-row button.add{background:#fffdf9;color:var(--red);border:1.5px solid #a3121f66;box-shadow:none}
 /* поле в фокусе прокручивается выше нижней панели */
 html{scroll-padding-bottom:110px}
+
+/* набор текста: видно, какое поле активно и где курсор */
+input,textarea{caret-color:#c4121f;-webkit-user-select:text;user-select:text}
+form input:not([type=file]):focus,form textarea:focus{border-color:var(--red);outline:3px solid var(--gold2);background:#fff}
+body.typing #snow{display:none}
+#kb-done{position:fixed;right:12px;bottom:calc(92px + env(safe-area-inset-bottom));z-index:4;width:auto;min-height:42px;padding:0 18px;border-radius:21px;background:var(--red);color:#fff;border:1.5px solid var(--gold2)}
+#kb-done[hidden]{display:none}body.typing #toast{bottom:calc(144px + env(safe-area-inset-bottom))}
+
+/* акценты по цветовому кругу: хвойный (напротив красного) и морская волна; золото и крем прежние */
+:root{--pine:#17503f;--pine2:#0e3a2d;--pine-tint:#e5f1ea;--teal:#12616b;--teal-tint:#e3f1f2}
+.card.letter{border-top:5px solid var(--pine)}.letter h2.line{color:var(--pine)}
+.wants li::before{background:var(--pine);color:#ffe9b8}.letter .chips a.chip{background:var(--teal-tint);color:var(--teal);border:1px solid #12616b33}
+.letter section{border:0;border-radius:14px;padding:10px 12px;margin-top:10px}.letter h3{color:var(--pine)}
+.letter section.hints{background:var(--pine-tint)}.letter section.delivery{background:var(--teal-tint)}.letter section.delivery h3{color:var(--teal)}.card.letter section button{color:var(--teal);border-color:#12616b66}
+.card.unwanted{border-top:5px solid var(--red)}.unwanted h2.line{color:var(--red);margin:0 0 6px}.unwanted .dont-list li{font-weight:700;font-size:16px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}.tile{display:flex;flex-direction:column;gap:8px;min-width:0}
+.card .tile button{width:100%;margin:0}
+.card .tile button.tile-open{flex:1;flex-direction:column;gap:2px;padding:14px 6px;border-radius:18px;background:var(--pine-tint);color:var(--pine);border:1.5px solid #17503f33;box-shadow:none}
+.card .tile+.tile button.tile-open{background:var(--tint);color:var(--red);border-color:#a3121f33}
+.tile-open b{font-size:34px;line-height:1}.tile-open span{font-size:14px}.tile-open small{font-size:11px;opacity:.75;font-weight:600}
+.card .tile button.tile-add{min-height:46px;padding:0 6px;font-size:14px;background:linear-gradient(#a3121f,#7c0c17);color:#fff;border:1.5px solid var(--gold2)}
+.card .tile button.tile-add:first-letter{font-size:18px}
+button.talk{background:linear-gradient(#17737f,#0f545d);color:#fff;border:1.5px solid var(--gold2)}button.talk .ic{filter:brightness(0) invert(1)}
+
+/* все вещи в одной карточке, подсказка мелким шрифтом внизу */
+.card.onelist>.card{background:none;border:0;border-radius:0;box-shadow:none;padding:12px 0;margin:0}.card.onelist>.card:first-child{padding-top:0}.card.onelist>.card+.card{border-top:1px solid var(--line)}
+.onelist .list-hint{margin:6px 0 0;padding-top:10px;border-top:1px dashed var(--line);font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+
+/* «Вы дарите»: белая карточка, всё по центру, строки близко */
+.card.fancy.who-card{text-align:center;padding:16px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.who-card p{margin:0}.who-card .sub{font-size:14px;font-weight:500;color:var(--muted)}.who-card .name{font-size:30px;font-weight:700;line-height:1.2;color:var(--deep);overflow-wrap:anywhere}
+/* шрифты: главное жирное, дополнительное обычное */
+.wants li b,.onelist>.card b{font-weight:800;font-size:16px;color:var(--ink)}
+.wants li .sub,.onelist .sub,.letter section p,.block p.sub,.date-hint,.list-hint{font-weight:500}
+.letter h3{font-weight:800}.unwanted .dont-list li{font-weight:700;font-size:15px}
+.tile-open span{font-weight:700}.tile-open small{font-weight:500}.card>.sub{font-weight:500}
