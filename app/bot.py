@@ -1,7 +1,8 @@
 """Минимальный бот: отвечает на /start кнопкой Mini App и шлёт уведомления."""
-import asyncio, hashlib, os
+import asyncio, hashlib, os, time
 from urllib.parse import quote
 import httpx
+from .db import connect
 
 def api(method, body):
     try:
@@ -20,14 +21,43 @@ def webapp_url():
 def webhook_secret():
     return hashlib.sha256(("webhook:" + os.getenv("BOT_TOKEN", "")).encode()).hexdigest()
 
+WEBHOOK_TTL = 3600  # раз в час настраиваем заново: если webhook кто-то сбросил, он вернётся сам
+
 def set_webhook():
+    """Vercel запускает много копий сервера: Telegram дёргаем не при каждом запуске, а по отметке в базе."""
     url = webapp_url()
-    if os.getenv("BOT_TOKEN") and url and os.getenv("VERCEL_ENV") == "production":
-        r = api("setWebhook", {"url": url.rstrip("/") + "/api/tg", "secret_token": webhook_secret()})
-        if r is not None:
-            print("telegram: setWebhook", r.status_code)
-        # постоянная кнопка «Открыть» рядом с полем ввода: запускает мини-апп без /start
-        api("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Открыть", "web_app": {"url": url}}})
+    if not (os.getenv("BOT_TOKEN") and url and os.getenv("VERCEL_ENV") == "production"):
+        return
+    mark = hashlib.sha256(f"{url}|{webhook_secret()}".encode()).hexdigest()
+    try:
+        con = connect()
+        try:
+            row = con.execute("SELECT value FROM app_state WHERE key='webhook'").fetchone()
+        finally:
+            con.close()
+        saved, _, at = (row["value"] if row else "").partition(":")
+        if saved == mark and time.time() - float(at or 0) < WEBHOOK_TTL:
+            return
+    except Exception as e:  # без отметки просто настраиваем, как раньше
+        print("telegram: webhook state", type(e).__name__)
+    r = api("setWebhook", {"url": url.rstrip("/") + "/api/tg", "secret_token": webhook_secret()})
+    if r is None:
+        return
+    print("telegram: setWebhook", r.status_code)
+    if r.status_code != 200:
+        return
+    # постоянная кнопка «Открыть» рядом с полем ввода: запускает мини-апп без /start
+    api("setChatMenuButton", {"menu_button": {"type": "web_app", "text": "Открыть", "web_app": {"url": url}}})
+    try:
+        con = connect()
+        try:
+            con.execute("INSERT INTO app_state(key,value) VALUES('webhook',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                        (f"{mark}:{int(time.time())}",))
+            con.commit()
+        finally:
+            con.close()
+    except Exception as e:
+        print("telegram: webhook state", type(e).__name__)
 
 def handle(update):
     msg = update.get("message") or {}
