@@ -31,7 +31,7 @@ def for_writing(con, gid, user):
     group = member_group(con, gid, user)
     if not editable(group):
         reason = {"CANCELLED": "Группа отменена", "COMPLETED": "Группа завершена"}.get(group["status"], "Наступил день вручения")
-        raise HTTPException(409, reason + ": письмо доступно только для чтения")
+        raise HTTPException(409, reason + ": список желаний доступен только для чтения")
     return group
 
 # ---------- данные ----------
@@ -67,13 +67,13 @@ def get_item(con, item_id):
 def reject_duplicate(con, wishlist_id, title, url, skip=""):
     rows = con.execute("SELECT id,title,url FROM wishlist_items WHERE wishlist_id=?", (wishlist_id,)).fetchall()
     if any(r["id"] != skip and r["title"].casefold() == title.casefold() and r["url"] == url for r in rows):
-        raise HTTPException(409, "Такое желание уже есть в письме")
+        raise HTTPException(409, "Такое желание уже есть в списке")
     return len(rows)
 
 def add_item(con, gid, uid, data: dict):
     w = ensure(con, gid, uid)
     if reject_duplicate(con, w["id"], data["title"], data["url"]) >= MAX_ITEMS:
-        raise HTTPException(409, f"В письме может быть не больше {MAX_ITEMS} желаний")
+        raise HTTPException(409, f"В списке может быть не больше {MAX_ITEMS} желаний")
     position = con.execute("SELECT COALESCE(MAX(position),-1)+1 p FROM wishlist_items WHERE wishlist_id=?", (w["id"],)).fetchone()["p"]
     iid, now = new_id(), utcnow()
     con.execute("INSERT INTO wishlist_items(id,wishlist_id,title,comment,url,extra_links,photo,position,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)",

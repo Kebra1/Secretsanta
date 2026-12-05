@@ -34,9 +34,13 @@ def test_full_cycle_and_anonymity(user):
 
 def test_impossible_draw(user):
     gid, _ = group(user, 3)
-    assert user(1)("POST", f"/groups/{gid}/exclusions", json={"a": user(1).id, "b": user(2).id}).status_code == 200
-    assert user(1)("POST", f"/groups/{gid}/draw").status_code == 422  # втроём с исключением невозможно
-    assert user(1)("DELETE", f"/groups/{gid}/exclusions/{min(user(1).id, user(2).id)}/{max(user(1).id, user(2).id)}").status_code == 200
+    r = user(1)("POST", f"/groups/{gid}/exclusions", json={"a": user(1).id, "b": user(2).id})
+    assert r.status_code == 409 and "невозможной" in r.json()["detail"]  # втроём с исключением невозможно: говорим сразу
+    a, b = sorted((user(1).id, user(2).id))
+    sql("INSERT INTO exclusions(group_id,a,b) VALUES(?,?,?)", (gid, a, b))  # запрет, оставшийся от прежних правил
+    r = user(1)("POST", f"/groups/{gid}/draw")
+    assert r.status_code == 422 and "невозможна" in r.json()["detail"]
+    assert user(1)("DELETE", f"/groups/{gid}/exclusions/{a}/{b}").status_code == 200
     assert user(1)("POST", f"/groups/{gid}/draw").status_code == 200
 
 @pytest.mark.parametrize("who", [1, 3])

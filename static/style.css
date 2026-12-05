@@ -151,3 +151,18 @@ form .sub{color:var(--muted)}
 .letter section{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}.letter h3{margin:0 0 6px;font:800 13px var(--body);color:var(--muted)}
 .nos{display:flex;flex-wrap:wrap;gap:6px}.nos span{background:var(--tint);color:var(--red);border:1px solid #a3121f22;border-radius:12px;padding:5px 11px;font-weight:700;font-size:13px;overflow-wrap:anywhere;max-width:100%}
 .card.letter section button{width:auto;margin:8px 0 0}
+
+/* спокойный фон, чтобы заголовки и кнопки не сливались с орнаментом */
+body::before{background:linear-gradient(#2b0306 0,#430509f2 130px,#4a060be6 320px,#2e0307f0),url(img/bg.jpg) center top/430px repeat}
+main>h1,main>.row>h1{color:#fff1cf}main>h2,.brand{color:#fff1cf}main>h2{border-left:4px solid var(--gold2);padding-left:10px}main>h2.line{border:0;padding-left:0}
+/* зелёный: «отметить сделанное», белый: «написать» */
+.card button.confirm,button.confirm{background:linear-gradient(#1c8a57,#116640);color:#fff;border:1.5px solid #bfe8d2;box-shadow:0 5px 14px #0a3d2640}
+button.talk{background:#fff;color:var(--deep);border:2px solid var(--gold2)}
+.todo{display:flex;gap:12px;align-items:flex-start;padding:12px 0}.todo+.todo{border-top:1px solid var(--line)}
+.todo .mark{flex:none;width:28px;height:28px;border-radius:50%;border:2px dashed #b9958d;display:grid;place-items:center;font-weight:800}
+.todo.done .mark{border:0;background:#116640;color:#fff}.todo.done b{color:#116640}.todo .sub{font-size:13px}.card .todo button{width:100%;margin:8px 0 0}
+.add-row{display:flex;gap:8px}.add-row input{flex:1;min-width:0}form .add-row button.add{flex:none;width:48px;min-height:48px;padding:0;border-radius:14px;font-size:24px}
+form.about>b{color:var(--deep);font-size:16px}form.about .dont-list li button{background:none;color:var(--red);border:0;box-shadow:none}
+#toast{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translate(-50%,12px);z-index:5;background:#116640;color:#fff;border:1px solid #bfe8d2;border-radius:16px;padding:10px 18px;font-weight:800;box-shadow:0 8px 24px #0006;opacity:0;pointer-events:none;transition:.2s;max-width:90%;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+#toast{width:max-content}.on-red.hint{font-size:12px;font-weight:600}

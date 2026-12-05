@@ -72,7 +72,8 @@ def test_11_13_concurrent_draw_and_no_duplicates(user):
 
 def test_12_impossible_with_personal_exclusions(user):
     gid, _ = group(user, 3)
-    assert user(2)("POST", f"/groups/{gid}/my-exclusions", json={"user_id": user(3).id}).status_code == 200
+    assert user(2)("POST", f"/groups/{gid}/my-exclusions", json={"user_id": user(3).id}).status_code == 409  # втроём нельзя
+    sql("INSERT INTO personal_exclusions(group_id,user_id,other_id) VALUES(?,?,?)", (gid, user(2).id, user(3).id))
     assert user(1)("POST", f"/groups/{gid}/draw").status_code == 422
     assert sql("SELECT * FROM pairs") == []
 
@@ -84,7 +85,7 @@ def test_14_15_forged_and_expired(monkeypatch):
         assert c.post("/api/auth/telegram", json={"init_data": data}).status_code == 401
 
 def test_personal_exclusions_private_and_limited(user):
-    gid, _ = group(user, 5)
+    gid, _ = group(user, 6)
     add = lambda who, other: user(who)("POST", f"/groups/{gid}/my-exclusions", json={"user_id": user(other).id}).status_code
     assert (add(2, 3), add(2, 4), add(2, 5), add(2, 2), add(2, 9)) == (200, 200, 409, 422, 422)
     assert user(2)("GET", f"/groups/{gid}").json()["my_exclusions"]
@@ -128,3 +129,19 @@ def test_audit_has_events_without_secrets(user):
     uid = user(4).id
     user(4)("DELETE", "/me")
     assert uid not in str(sql("SELECT * FROM audit_log"))
+
+def test_exclusion_limit_follows_group_size(user):
+    gid, token = group(user, 4)
+    add = lambda who, other: user(who)("POST", f"/groups/{gid}/my-exclusions", json={"user_id": user(other).id}).status_code
+    assert user(2)("GET", f"/groups/{gid}").json()["exclusion_limit"] == 1
+    assert (add(2, 3), add(2, 4)) == (200, 409)
+    user(4)("DELETE", f"/groups/{gid}/membership/me")  # втроём настройка снимается, жеребьёвка не блокируется
+    assert sql("SELECT * FROM personal_exclusions") == []
+    assert user(1)("POST", f"/groups/{gid}/draw").status_code == 200
+
+def test_exclusions_never_block_the_draw(user):
+    gid, _ = group(user, 4)
+    add = lambda who, other: user(who)("POST", f"/groups/{gid}/my-exclusions", json={"user_id": user(other).id}).status_code
+    codes = [add(a, b) for a, b in ((1, 2), (3, 4), (1, 3), (2, 3), (4, 1))]
+    assert codes[:2] == [200, 200] and 409 in codes
+    assert user(1)("POST", f"/groups/{gid}/draw").status_code == 200

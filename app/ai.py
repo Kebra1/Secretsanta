@@ -36,7 +36,7 @@ def build_prompt(con, gid, user, body: AskIn) -> str:
     wishes = "; ".join(i["title"] + (f" ({i['comment']})" if i["comment"] else "") for i in about["items"]) or "пока пусто"
     task = "Придумай, что подарить этому человеку." if body.mode == "gift" else "Помоги человеку решить, что вписать в своё письмо Санте."
     return (f"{task}\nБюджет: {money(g['budget_min'])}–{money(g['budget_max'])} {g['currency']}\n--- данные ---\n"
-            f"Желания: {wishes}\nНе дарить: {about['dont_gift'] or '—'}\nРазмеры: {about['sizes'] or '—'}\nДополнительно: {body.text or '—'}\n"
+            f"Желания: {wishes}\nНе дарить: {about['dont_gift'] or '—'}\nДополнительно о человеке: {about['sizes'] or '—'}\nДополнительно: {body.text or '—'}\n"
             f"Уже предлагали, не повторяй: {'; '.join(body.avoid) or '—'}")
 
 SCHEMA = {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {k: {"type": "STRING"} for k in ("title", "price", "why")},

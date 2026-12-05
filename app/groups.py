@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from .audit import record
+from .audit import record, rebalance
 from .db import new_id, utcnow
 from .deps import DB, ME, notify
 from .invitations import create_invitation, invite_url, revoke_own
@@ -154,6 +154,8 @@ def cancel(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     notify(bg, con, others, f"Группа «{g['name']}» отменена организатором")
     return {"ok": True}
 
+REBALANCED = '«{name}»: состав группы изменился, и часть ваших настроек «не ставить в пару» снята, чтобы жеребьёвка оставалась возможной.'
+
 def drop_member(con, gid, uid):
     revoke_own(con, gid, uid)
     con.execute("DELETE FROM personal_exclusions WHERE group_id=? AND (user_id=? OR other_id=?)", (gid, uid, uid))
@@ -166,7 +168,7 @@ def require_open(g):
         raise HTTPException(409, "Состав участников уже закреплён")
 
 @router.delete("/{gid}/membership/me")
-def leave(gid: UUID, u=ME, con=DB):
+def leave(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     gid = str(gid)
     con.lock_group(gid)
     g = member_group(con, gid, u)
@@ -175,6 +177,7 @@ def leave(gid: UUID, u=ME, con=DB):
     require_open(g)
     drop_member(con, gid, u["id"])
     record(con, "member_left", gid, u["id"])
+    notify(bg, con, rebalance(con, gid), REBALANCED.format(name=g["name"]))
     return {"ok": True}
 
 @router.delete("/{gid}/members/{user_id}")
@@ -190,5 +193,6 @@ def remove(gid: UUID, user_id: UUID, bg: BackgroundTasks, u=ME, con=DB):
         raise HTTPException(404, "Участник не найден")
     drop_member(con, gid, user_id)
     record(con, "member_removed", gid, u["id"])
+    notify(bg, con, rebalance(con, gid), REBALANCED.format(name=g["name"]))
     notify(bg, con, [user_id], f"Вас убрали из группы «{g['name']}»")
     return {"ok": True}

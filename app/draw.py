@@ -32,3 +32,14 @@ def draw(ids, exclusions=(), rng=None):
         if not augment(g, set()):
             raise DrawImpossible("С такими исключениями жеребьёвка невозможна. Уберите часть исключений или добавьте участников.")
     return {g: r for r, g in giver_of.items()}
+
+def possible(ids, exclusions) -> bool:
+    try:
+        draw(ids, exclusions)
+        return True
+    except DrawImpossible:
+        return False
+
+def personal_limit(members: int) -> int:
+    """Сколько человек участник может не ставить с собой в пару: чем меньше группа, тем меньше."""
+    return 0 if members < 4 else 1 if members < 6 else 2

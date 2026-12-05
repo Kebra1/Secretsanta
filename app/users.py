@@ -2,7 +2,7 @@
 import os, secrets, time
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
-from .audit import exclusion_pairs, record
+from .audit import exclusion_pairs, rebalance, record
 from .db import new_id, utcnow
 from .deps import DB, ME, bearer, digest, notify, rate_limit
 from .draw import draw, DrawImpossible
@@ -108,7 +108,11 @@ def delete_me(bg: BackgroundTasks, u=ME, con=DB):
             con.execute("UPDATE group_members SET role='OWNER' WHERE group_id=? AND user_id=?", (g["id"], nxt["user_id"]))
         else:
             con.execute("DELETE FROM groups WHERE id=?", (g["id"],))
+    opened = [r["id"] for r in con.execute("SELECT g.id FROM groups g JOIN group_members m ON m.group_id=g.id WHERE m.user_id=? AND g.status='OPEN'", (me,)).fetchall()]
     record(con, "account_deleted")
     con.execute("UPDATE audit_log SET actor_id=NULL WHERE actor_id=?", (me,))
     con.execute("DELETE FROM users WHERE id=?", (me,))
+    for gid in opened:
+        if con.execute("SELECT 1 FROM groups WHERE id=?", (gid,)).fetchone():
+            rebalance(con, gid)
     return {"ok": True}

@@ -3,8 +3,9 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from .chats import last_read, mark_read, read_group, unread, write_group
 from pydantic import BaseModel, ConfigDict, Field
+from .audit import exclusion_pairs, member_ids
 from .deps import DB, ME, notify, rate_limit
-from .draw import DrawImpossible
+from .draw import DrawImpossible, personal_limit, possible
 from .groups import deletable, member_group, require_owner, require_open, summary
 from .jobs import perform_draw, today
 
@@ -28,6 +29,7 @@ def details(gid: UUID, u=ME, con=DB):
     if mine:
         out["recipient"] = {"name": mine["name"], "bought": bool(mine["bought"])}
     out["my_exclusions"] = [r["other_id"] for r in con.execute("SELECT other_id FROM personal_exclusions WHERE group_id=? AND user_id=?", (gid, u["id"])).fetchall()]
+    out["exclusion_limit"] = personal_limit(len(members))
     if out["is_owner"]:
         out["exclusions"] = [dict(r) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,)).fetchall()]
     return out
@@ -45,6 +47,12 @@ class PairIn(BaseModel):
 class MsgIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000, pattern=r"\S")
 
+def keep_possible(con, gid, pair):
+    """Новый запрет не должен лишить группу возможности провести жеребьёвку."""
+    ids = member_ids(con, gid)
+    if len(ids) >= 3 and not possible(ids, exclusion_pairs(con, gid) + [pair]):
+        raise HTTPException(409, "Так жеребьёвка станет невозможной. Выберите другого участника или пригласите ещё людей")
+
 def editable_exclusions(con, gid, u):
     con.lock_group(gid)
     g = member_group(con, gid, u)
@@ -58,6 +66,7 @@ def exclude(gid: UUID, body: PairIn, u=ME, con=DB):
     ids = {r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=?", (gid,)).fetchall()}
     if a == b or not {a, b} <= ids:
         raise HTTPException(422, "Выберите двух разных участников")
+    keep_possible(con, gid, (a, b))
     con.execute("INSERT INTO exclusions(group_id,a,b) VALUES(?,?,?) ON CONFLICT DO NOTHING", (gid, min(a, b), max(a, b)))
     return {"ok": True}
 
@@ -80,8 +89,6 @@ def run_draw(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
     notify(bg, con, ids, f"🎄 «{name}»: жеребьёвка прошла! Откройте приложение и узнайте, кому дарите подарок.")
     return {"ok": True}
 
-MAX_PERSONAL = 2  # чтобы жеребьёвка оставалась возможной
-
 class PersonalIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     user_id: UUID
@@ -97,8 +104,14 @@ def add_personal(gid: UUID, body: PersonalIn, u=ME, con=DB):
     if other == u["id"] or not con.execute("SELECT 1 FROM group_members WHERE group_id=? AND user_id=?", (gid, other)).fetchone():
         raise HTTPException(422, "Выберите другого участника группы")
     mine = {r["other_id"] for r in con.execute("SELECT other_id FROM personal_exclusions WHERE group_id=? AND user_id=?", (gid, u["id"])).fetchall()}
-    if other not in mine and len(mine) >= MAX_PERSONAL:
-        raise HTTPException(409, f"Можно выбрать не больше {MAX_PERSONAL} участников")
+    if other in mine:
+        return {"ok": True}
+    limit = personal_limit(len(member_ids(con, gid)))
+    if not limit:
+        raise HTTPException(409, "Эта настройка доступна, когда в группе хотя бы 4 участника")
+    if len(mine) >= limit:
+        raise HTTPException(409, f"В группе такого размера можно выбрать не больше: {limit}")
+    keep_possible(con, gid, (u["id"], other))
     con.execute("INSERT INTO personal_exclusions(group_id,user_id,other_id) VALUES(?,?,?) ON CONFLICT DO NOTHING", (gid, u["id"], other))
     return {"ok": True}
 
@@ -151,7 +164,7 @@ def post_msg(gid: UUID, side: str, body: MsgIn, bg: BackgroundTasks, u=ME, con=D
     santa = side == "recipient"
     con.execute("INSERT INTO messages(pair_id,from_santa,text) VALUES(?,?,?)", (p["id"], int(santa), body.text))
     name = con.execute("SELECT name FROM groups WHERE id=?", (str(gid),)).fetchone()["name"]
-    notify(bg, con, [p["receiver"] if santa else p["giver"]], f"✉️ «{name}»: новое письмо от Qūpia Santa" if santa else f"✉️ «{name}»: ваш получатель ответил Санте")
+    notify(bg, con, [p["receiver"] if santa else p["giver"]], f"✉️ «{name}»: новое сообщение от Qūpia Santa" if santa else f"✉️ «{name}»: ваш получатель ответил Санте")
     return {"ok": True}
 
 @router.post("/groups/{gid}/bought")
@@ -161,21 +174,31 @@ def bought(gid: UUID, u=ME, con=DB):
     return {"ok": True}
 
 @router.post("/groups/{gid}/received")
-def received(gid: UUID, u=ME, con=DB):
-    p = pair_for(con, str(gid), u, "santa")
-    con.execute("UPDATE pairs SET received=1 WHERE id=?", (p["id"],))
+def received(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
+    gid = str(gid)
+    con.lock_group(gid)
+    p = pair_for(con, gid, u, "santa")
+    if not p["received"]:
+        con.execute("UPDATE pairs SET received=1 WHERE id=?", (p["id"],))
+        if all_received(con, gid):
+            name = con.execute("SELECT name FROM groups WHERE id=?", (gid,)).fetchone()["name"]
+            notify(bg, con, member_ids(con, gid), f"🎉 «{name}»: все получили подарки! Загляните в приложение: можно раскрыть Сант.")
     return {"ok": True}
 
 # ---------- раскрытие: только по согласию самого Санты ----------
-def reveal_open(g):
-    return g["status"] not in ("OPEN", "CANCELLED") and str(today()) >= g["exchange_date"]
+def all_received(con, gid):
+    r = con.execute("SELECT COUNT(*) total, COALESCE(SUM(received),0) got FROM pairs WHERE group_id=?", (gid,)).fetchone()
+    return r["total"] > 0 and r["total"] == int(r["got"])
+
+def reveal_open(con, g):
+    return g["status"] not in ("OPEN", "CANCELLED") and (str(today()) >= g["exchange_date"] or all_received(con, g["id"]))
 
 def all_agreed(con, gid):
     r = con.execute("SELECT COUNT(*) total, COALESCE(SUM(CASE WHEN reveal_choice=1 THEN 1 ELSE 0 END),0) yes FROM pairs WHERE group_id=?", (gid,)).fetchone()
     return r["total"] > 0 and r["total"] == int(r["yes"])
 
 def reveal_view(con, g, uid):
-    out = {"open": reveal_open(g), "mine": None, "locked": False, "santa": None, "name": None, "list": False}
+    out = {"open": reveal_open(con, g), "mine": None, "locked": False, "santa": None, "name": None, "list": False}
     if not out["open"]:
         return out
     gave = con.execute("SELECT reveal_choice,santa_seen FROM pairs WHERE group_id=? AND giver=?", (g["id"], uid)).fetchone()
@@ -195,8 +218,8 @@ def reveal_view(con, g, uid):
 def revealing(con, gid, u):
     con.lock_group(gid)
     g = active(con, gid, u)
-    if not reveal_open(g):
-        raise HTTPException(409, "Раскрытие откроется в день вручения")
+    if not reveal_open(con, g):
+        raise HTTPException(409, "Раскрытие откроется в день вручения или когда все получат подарки")
     return g
 
 class ChoiceIn(BaseModel):
@@ -236,7 +259,7 @@ def reveal_pairs(gid: UUID, u=ME, con=DB):
     gid = str(gid)
     g = active(con, gid, u)
     # весь список только при согласии всех: иначе анонимного Санту легко вычислить методом исключения
-    if not reveal_open(g) or not all_agreed(con, gid):
+    if not reveal_open(con, g) or not all_agreed(con, gid):
         raise HTTPException(409, "Список откроется, когда все Санты согласятся раскрыться")
     rows = con.execute("SELECT a.display_name giver, b.display_name receiver FROM pairs p JOIN users a ON a.id=p.giver "
                        "JOIN users b ON b.id=p.receiver WHERE p.group_id=? ORDER BY a.display_name", (gid,)).fetchall()

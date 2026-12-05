@@ -66,3 +66,15 @@ def test_organizer_cannot_force_and_list_needs_everyone(user):
     assert user(gives[3])("GET", p).json()["reveal"]["santa"] == "anonymous"
     assert user(1)("POST", p + "/reveal/choice", json={"reveal": True, "user_id": user(3).id}).status_code == 422
     assert user(gives[3])("POST", p + "/reveal/santa").status_code == 409
+
+def test_reveal_opens_when_everyone_received(user):
+    from conftest import group
+    gid, _ = group(user, 3)
+    path = f"/groups/{gid}"
+    user(1)("POST", path + "/draw")
+    for n in (1, 2):
+        assert user(n)("POST", path + "/received").status_code == 200
+    assert not user(1)("GET", path).json()["reveal"]["open"]
+    user(3)("POST", path + "/received")
+    assert user(1)("GET", path).json()["reveal"]["open"]
+    assert user(1)("POST", path + "/reveal/choice", json={"reveal": True}).status_code == 200
