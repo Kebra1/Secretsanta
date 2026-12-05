@@ -13,7 +13,7 @@ function dateField(label, name, {value = '', min = '', locked = false, quick = (
   const root = el('div', {class: 'date', 'data-name': name}, title, hidden, shown, chips, calendar);
   let month = '';
   function paint() {
-    shown.textContent = '📅 ' + (hidden.value ? pretty(hidden.value) : 'Выберите дату');
+    shown.replaceChildren(ico('calendar'), hidden.value ? pretty(hidden.value) : 'Выберите дату');
     shown.classList.toggle('empty', !hidden.value);
     chips.replaceChildren(...quick(min).filter(([, d]) => d >= min).map(([text, d]) =>
       el('button', {type: 'button', class: 'date-chip' + (d === hidden.value ? ' on' : ''), onclick: () => pick(d)}, text)));

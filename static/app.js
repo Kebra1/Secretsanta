@@ -14,7 +14,16 @@ const run = fn => async e => {
   e?.preventDefault(); if (busy) return; busy = true; document.body.classList.add('busy');
   try { await fn(e) } catch (x) { if (auth.state === 'authenticated') say(x.message) } finally { busy = false; document.body.classList.remove('busy') }
 };
-const btn = (text, fn, cls = '') => el('button', {type: 'button', class: cls, onclick: run(fn)}, text);
+const ico = name => el('img', {class: 'ic', src: `img/i/${name}.webp`, alt: ''});
+const btn = (text, fn, cls = '', icon) => el('button', {type: 'button', class: cls, onclick: run(fn)}, icon && ico(icon), text);
+const line = (icon, ...text) => el('p', {class: 'line'}, ico(icon), el('span', {}, ...text));
+const title2 = (icon, text) => el('h2', {class: 'line'}, ico(icon), el('span', {}, text));
+// данные экранов держим в памяти: вкладка открывается сразу, свежие данные подтягиваются следом
+const cache = new Map();
+let shows = 0;  // растёт при каждой отрисовке: запоздавший ответ не перерисует другой экран
+async function read(path, soft) { if (soft && cache.has(path)) return cache.get(path); const data = await api(path); cache.set(path, data); return data }
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const typing = () => view.contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
 const card = (...k) => el('div', {class: 'card'}, k.flat());
 const avatar = m => m.avatar ? el('img', {class: 'avatar', src: m.avatar, alt: '', referrerpolicy: 'no-referrer'}) : el('span', {class: 'avatar', 'aria-hidden': 'true'}, (m.name || m.display_name)[0]);
 const loadImage = file => new Promise((ok, no) => { const i = new Image(); i.onload = () => { URL.revokeObjectURL(i.src); ok(i) };
@@ -52,7 +61,7 @@ function setBack(fn) {
 }
 tg?.BackButton?.onClick(run(async () => back?.()));
 function screen(onBack, ...nodes) {
-  clearInterval(timer); setBack(onBack);
+  clearInterval(timer); setBack(onBack); shows++;
   view.replaceChildren(...[onBack && !tg?.initData && btn(onBack === home ? '← Мои группы' : '← Назад', onBack, 'ghost small back'), ...nodes].flat().filter(Boolean));
   const next = view.querySelector('h1')?.textContent || '';
   if (next !== title) { title = next; window.scrollTo(0, 0) }  // новый экран всегда сверху
@@ -61,7 +70,26 @@ const info = (heading, text, ...actions) => card(el('h2', {}, heading), el('p', 
 const daysLeft = d => Math.round((new Date(d) - new Date(todayISO())) / 86400e3);
 const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? b : c;
 const countdown = d => { const n = daysLeft(d); return n > 0 ? `До вручения ${n} ${plural(n, 'день', 'дня', 'дней')}` : n === 0 ? 'Вручение сегодня!' : 'День вручения прошёл' };
-async function go(next, side) { tab = next; if (side) chatSide = side; await load(); window.scrollTo(0, 0) }
+async function go(next, side) {
+  tab = next; if (side) chatSide = side;
+  if (!g || g.id !== gid) { await load(); return window.scrollTo(0, 0) }
+  await guard(() => render(true), load); window.scrollTo(0, 0); revalidate();
+}
+async function revalidate() {
+  const id = gid, at = shows, path = '/groups/' + id, wish = path + '/wishlist/me';
+  const withWish = (tab === 'wish' || tab === 'tree' && g.status === 'OPEN') && cache.has(wish), before = cache.get(wish);
+  try {
+    const [fresh, w] = await Promise.all([api(path), withWish && api(wish)]);
+    if (id !== gid || at !== shows) return;
+    const changed = !same(fresh, g) || withWish && !same(w, before);
+    g = fresh; cache.set(path, fresh); if (withWish) cache.set(wish, w);
+    if (changed && !typing() && !drafts.has(id)) await render(true);
+  } catch { if (id === gid && at === shows) await load() }
+}
+function prefetch() {  // заранее загружаем то, что понадобится на соседних вкладках
+  const path = '/groups/' + gid;
+  [path + '/wishlist/me', ...(g.recipient ? [path + '/chat/santa', path + '/chat/recipient'] : [])].forEach(p => read(p, true).catch(() => {}));
+}
 const loading = (text = 'Загружаем…') => view.replaceChildren(el('div', {class: 'loader', role: 'status'}, el('div', {class: 'spin'}), text));
 function problem(title, text, retry) { nav.hidden = true; screen(null, el('h1', {}, title), card(text), retry && btn('Попробовать ещё раз', retry, 'primary')) }
 window.onAuthLost = () => problem('Qūpia Santa', auth.error);
@@ -69,9 +97,9 @@ async function guard(fn, retry) { try { await fn() } catch (x) { if (auth.state 
 
 // ---------- мои группы ----------
 async function home() {
-  gid = null; nav.hidden = true; loading();
-  await guard(async () => {
-    const groups = await api('/groups'), u = auth.user;
+  gid = null; nav.hidden = true; const known = cache.get('/groups'); if (!known) loading();
+  const paint = groups => {
+    const u = auth.user;
     screen(null,
       el('div', {class: 'row'}, el('h1', {}, 'Мои группы'), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
       el('img', {class: 'scene', src: 'img/scene.webp', alt: 'Санта расставляет подарки под ёлкой', width: 780, height: 714}),
@@ -80,14 +108,19 @@ async function home() {
         : [el('h2', {class: 'brand'}, 'Qūpia Santa'), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
           el('ol', {class: 'how'}, ['Создайте группу или откройте ссылку-приглашение от друга', 'Напишите письмо Санте: что хотите получить',
             'После жеребьёвки узнаете, кому дарите. Имена остаются в секрете'].map(t => el('li', {}, t))))],
-      btn('➕ Создать группу', createScreen, 'primary'));
+      btn('Создать группу', createScreen, 'primary', 'plus'));
+  };
+  await guard(async () => {
+    if (!known) return paint(await read('/groups'));
+    paint(known); const at = shows;
+    api('/groups').then(fresh => { cache.set('/groups', fresh); if (at === shows && !same(fresh, known)) paint(fresh) }).catch(() => { if (at === shows) { cache.delete('/groups'); home() } });
   }, home);
 }
 async function profile() {
   const f = form([field('Ваше имя', 'name', {value: auth.user.display_name, maxlength: 40}), el('label', {}, 'Аватар', el('input', {name: 'photo', type: 'file', accept: 'image/*'}))], 'Сохранить профиль', async d => {
     await api('/me', 'PUT', {name: d.name.trim(), avatar: d.photo?.size ? await shrink(d.photo) : null}); auth.user = (await api('/auth/me')).user; await home() });
   screen(home, el('h1', {}, 'Профиль'), f, btn('Удалить аккаунт', async () => {
-    if (await ask('Удалить аккаунт и все данные?')) { await api('/me', 'DELETE'); auth.token = ''; problem('Аккаунт удалён', 'Спасибо, что были с нами!') } }, 'ghost'));
+    if (await ask('Удалить аккаунт и все данные?')) { await api('/me', 'DELETE'); auth.token = ''; cache.clear(); problem('Аккаунт удалён', 'Спасибо, что были с нами!') } }, 'ghost'));
 }
 
 // ---------- создание и настройки ----------
@@ -172,7 +205,7 @@ function tree(lit, total) {  // картинку можно заменить в 
   s.innerHTML = `<svg class="tree" viewBox="0 0 600 882" role="img" aria-label="Куплено подарков: ${+lit} из ${+total}">
   <defs><radialGradient id="w"><stop stop-color="#fff6d0"/><stop offset=".45" stop-color="#ffd877" stop-opacity=".75"/><stop offset="1" stop-color="#ffd877" stop-opacity="0"/></radialGradient></defs>
   <image href="img/tree.webp" width="600" height="882"/>
-  ${spots.slice(0,n).map(([x,y],i) => i < on ? `<g class="spark"><circle cx="${x}" cy="${y}" r="52" fill="url(#w)"/><path transform="translate(${x} ${y})" d="M0-30Q4-4 30 0Q4 4 0 30Q-4 4-30 0Q-4-4 0-30Z" fill="#fff" stroke="#ffd877" stroke-width="2"/></g>` : `<circle cx="${x}" cy="${y}" r="15" fill="#0006" stroke="#fff" stroke-width="3" stroke-dasharray="6 5"/>`).join('')}</svg>`;
+  ${spots.slice(0,n).map(([x,y],i) => i < on ? `<g class="spark"><circle cx="${x}" cy="${y}" r="52" fill="url(#w)"/><path transform="translate(${x} ${y})" d="M0-30Q4-4 30 0Q4 4 0 30Q-4 4-30 0Q-4-4 0-30Z" fill="#fff" stroke="#ffd877" stroke-width="2"/></g>` : '').join('')}</svg>`;
   return s;
 }
 const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qūpia Santa', width: 480, height: 420});
@@ -180,60 +213,60 @@ function assistant(mode) {
   const out = el('div', {class: 'answer', 'aria-live': 'polite'});
   const text = el('input', {maxlength: 300, placeholder: mode === 'gift' ? 'Что ещё знаете о человеке?' : 'Например: люблю кофе, книги и футбол'});
   const id = gid;
-  return card(el('h2', {}, '✨ ИИ-помощник'), el('p', {class: 'sub'}, mode === 'gift' ? 'Подскажет идеи подарка в рамках бюджета' : 'Поможет придумать, что попросить у Санты'),
+  return card(title2('spark', 'ИИ-помощник'), el('p', {class: 'sub'}, mode === 'gift' ? 'Подскажет идеи подарка в рамках бюджета' : 'Поможет придумать, что попросить у Санты'),
     text, btn(mode === 'gift' ? 'Подсказать подарок' : 'Подсказать желания', async () => {
       out.textContent = 'Думаю… это займёт несколько секунд';
       try { out.textContent = (await api(`/groups/${id}/ai`, 'POST', {mode, text: text.value})).answer } catch (e) { out.textContent = ''; throw e }
-    }), out);
+    }, 'primary', 'spark'), out);
 }
-async function openGroup(id) { gid = id; tab = 'tree'; chatSide = 'santa'; loading(); await load(); window.scrollTo(0, 0) }
-async function load() { await guard(async () => { g = await api('/groups/' + gid); await render() }, load) }
+async function openGroup(id) { gid = id; tab = 'tree'; chatSide = 'santa'; loading(); await load(); window.scrollTo(0, 0); if (g?.id === id) prefetch() }
+async function load() { await guard(async () => { g = await read('/groups/' + gid); await render() }, load) }
 const TABS = [['tree', 'home', 'Главная'], ['people', 'people', 'Группа'], ['wish', 'wish', 'Хочу'], ['gift', 'gift', 'Дарю'], ['chat', 'chat', 'Чаты']];
-async function render() {
+async function render(soft) {
   const cancelled = g.status === 'CANCELLED';
   nav.hidden = cancelled; if (cancelled && tab !== 'wish') tab = 'tree';
   nav.replaceChildren(...TABS.map(([k, icon, label]) => {
     const b = el('button', {type: 'button', onclick: run(() => go(k))}, el('span', {class: 'icon ic-' + icon, 'aria-hidden': 'true'}), el('span', {}, label));
     if (k === tab) b.setAttribute('aria-current', 'page'); return b }));
-  if (tab === 'wish') return myWishlist();
-  if (tab === 'chat') return chat(chatSide);
+  if (tab === 'wish') return myWishlist('', soft);
+  if (tab === 'chat') return chat(chatSide, soft);
   if (tab === 'people') return screen(home, peopleTab());
   if (tab === 'gift') return screen(home, giftTab());
-  screen(home, await mainTab());
+  screen(home, await mainTab(soft));
 }
 const head = text => el('div', {class: 'row'}, el('h1', {}, text),
-  g.is_owner && g.status !== 'CANCELLED' && g.status !== 'COMPLETED' && btn('⚙️', settings, 'ghost small'));
+  g.is_owner && g.status !== 'CANCELLED' && g.status !== 'COMPLETED' && el('button', {type: 'button', class: 'ghost small gear', 'aria-label': 'Настройки группы', onclick: run(settings)}));
 const step = (done, text, label, fn) => el('div', {class: 'step' + (done ? ' done' : '')}, el('span', {class: 'mark'}, done ? '✓' : ''),
   el('div', {class: 'grow'}, el('p', {}, text), label && btn(label, fn, 'ghost small')));
-const receivedButton = () => g.received ? card('✓ Вы получили свой подарок')
-  : btn('📦 Мне вручили подарок', async () => { if (await ask('Отметить, что подарок уже у вас? Отменить это нельзя.')) { await api(`/groups/${gid}/received`, 'POST'); await load() } }, 'ghost');
+const receivedButton = () => g.received ? card(line('check', 'Вы получили свой подарок'))
+  : btn('Мне вручили подарок', async () => { if (await ask('Отметить, что подарок уже у вас? Отменить это нельзя.')) { await api(`/groups/${gid}/received`, 'POST'); await load() } }, 'ghost', 'gift');
 
-async function mainTab() {
+async function mainTab(soft) {
   const open = g.status === 'OPEN', cancelled = g.status === 'CANCELLED', p = g.progress;
   const out = [head(g.name), card(el('div', {class: 'row'}, badge(STATUS[g.status], g.status)), !cancelled && el('p', {class: 'big'}, countdown(g.exchange_date)),
-    el('p', {}, '💰 Бюджет: ' + budget(g)), el('p', {}, '🎁 Вручение: ' + day(g.exchange_date)), open && el('p', {}, `🎲 Жеребьёвка: ${day(g.draw_date)} в 20:00`))];
+    line('money', 'Бюджет: ' + budget(g)), line('gift', 'Вручение: ' + day(g.exchange_date)), open && line('calendar', `Жеребьёвка: ${day(g.draw_date)} в 20:00`))];
   if (open) {
-    const w = await api(wishApi() + '/me'), wished = w.items.length > 0, enough = g.members.length >= 3;
+    const w = await read(wishApi() + '/me', soft), wished = w.items.length > 0, enough = g.members.length >= 3;
     out.push(card(el('h2', {}, 'Что сделать сейчас'),
       step(wished, wished ? `Письмо Санте: желаний ${w.items.length}` : w.editable ? 'Напишите письмо Санте, чтобы получить то, что хочется' : 'День вручения наступил: письмо уже нельзя менять', w.editable && (wished ? 'Дополнить письмо' : 'Написать письмо'), () => go('wish')),
       step(enough, enough ? `В группе ${g.members.length} ${plural(g.members.length, 'участник', 'участника', 'участников')}` : `Для жеребьёвки нужно ещё ${3 - g.members.length}: пригласите друзей`, 'Пригласить друзей', inviteScreen),
       step(false, g.is_owner ? 'Когда все вступят, запустите жеребьёвку. Или она пройдёт сама в назначенный день' : 'Ждём жеребьёвку. Бот пришлёт сообщение')),
       g.draw_error && card(g.draw_error));
-    if (g.is_owner) out.push(enough ? btn('🎲 Запустить жеребьёвку', async () => { if (await ask(`Участников: ${g.members.length}. Провести жеребьёвку? После неё состав и бюджет закрепятся.`)) { await api(`/groups/${gid}/draw`, 'POST'); await go('gift') } }, 'primary') : '');
+    if (g.is_owner) out.push(enough ? btn('Запустить жеребьёвку', async () => { if (await ask(`Участников: ${g.members.length}. Провести жеребьёвку? После неё состав и бюджет закрепятся.`)) { await api(`/groups/${gid}/draw`, 'POST'); await load(); await go('gift') } }, 'primary', 'spark') : '');
   } else if (!cancelled) {
-    if (g.recipient) out.push(btn('🎁 Посмотреть, кому я дарю', () => go('gift'), 'primary'));
+    if (g.recipient) out.push(btn('Посмотреть, кому я дарю', () => go('gift'), 'primary', 'gift'));
     out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`]].map(([a, b]) => card(a, el('b', {}, b)))), receivedButton());
   }
   const rv = g.reveal;
-  if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, `🎅 ${x.giver}  →  🎁 ${x.receiver}`)));
+  if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, ico('santa'), ` ${x.giver}  →  `, ico('gift'), ` ${x.receiver}`)));
   else if (rv.open) out.push(card(`Раскрыть, кто кому дарил? Голосов: ${rv.votes} из ${rv.need}`),
-    rv.voted ? card('✓ Ваш голос учтён') : btn('Голосую за раскрытие', async () => { await api(`/groups/${gid}/reveal`, 'POST'); await load() }, 'primary'));
+    rv.voted ? card(line('check', 'Ваш голос учтён')) : btn('Голосую за раскрытие', async () => { await api(`/groups/${gid}/reveal`, 'POST'); await load() }, 'primary'));
   if (cancelled || g.status === 'COMPLETED') out.push(deleteButton());
   return out;
 }
 function peopleTab() {
   const open = g.status === 'OPEN', nm = id => g.members.find(m => m.id === id)?.name;
-  const out = [head('Группа'), el('p', {class: 'on-red'}, g.name), open && btn('➕ Пригласить друзей', inviteScreen, 'primary'),
+  const out = [head('Группа'), el('p', {class: 'on-red'}, g.name), open && btn('Пригласить друзей', inviteScreen, 'primary', 'plus'),
     el('h2', {}, `Участники · ${g.members.length}`), card(g.members.map(m => el('div', {class: 'row member'},
       el('div', {class: 'left'}, avatar(m), m.name, m.id === auth.user.id && el('span', {class: 'sub'}, '(вы)'), m.role === 'OWNER' && badge('Организатор')),
       g.is_owner && open && m.role !== 'OWNER' && btn('Убрать', async () => { if (await ask(`Убрать участника ${m.name}?`)) { await api(`/groups/${gid}/members/${m.id}`, 'DELETE'); await load() } }, 'ghost small'))))];
@@ -254,49 +287,60 @@ function peopleTab() {
 }
 function giftTab() {
   const r = g.recipient, out = [head('Кому я дарю'), el('p', {class: 'on-red'}, g.name)];
-  if (!r) return [...out, info('Пока секрет 🤫', `Имя получателя появится здесь после жеребьёвки (${day(g.draw_date)} в 20:00). А пока напишите своё письмо.`, btn('Написать письмо', () => go('wish')))];
-  out.push(card(el('p', {class: 'sub'}, 'Вы Qūpia Santa для'), el('p', {class: 'name'}, r.name), el('p', {class: 'sub'}, 'Бюджет: ' + budget(g))),
-    btn('📜 Что хочет получить', recipientWishlist, 'primary'),
-    btn('💬 Спросить анонимно', () => go('chat', 'recipient')),
-    r.bought ? card('✓ Подарок куплен') : btn('✅ Отметить: подарок куплен', async () => { if (await ask('Подарок точно куплен? Отменить отметку нельзя.')) { await api(`/groups/${gid}/bought`, 'POST'); await load() } }, 'ghost'),
+  if (!r) return [...out, info('Пока секрет', `Имя получателя появится здесь после жеребьёвки (${day(g.draw_date)} в 20:00). А пока напишите своё письмо.`, btn('Написать письмо', () => go('wish')))];
+  out.push(el('div', {class: 'card fancy'}, el('p', {class: 'sub'}, 'Вы Qūpia Santa для'), el('p', {class: 'name'}, r.name), el('p', {class: 'sub'}, 'Бюджет: ' + budget(g))),
+    btn('Что хочет получить', recipientWishlist, 'primary', 'scroll'),
+    btn('Спросить анонимно', () => go('chat', 'recipient'), '', 'chat'),
+    r.bought ? el('div', {class: 'card ok'}, line('check', 'Подарок куплен')) : btn('Отметить: подарок куплен', async () => { if (await ask('Подарок точно куплен? Отменить отметку нельзя.')) { await api(`/groups/${gid}/bought`, 'POST'); await load() } }, 'ghost', 'check'),
     assistant('gift'));
   return out;
 }
 // время из базы приходит в UTC: «2026-12-05 10:00:00» или с «+00»
 const clock = at => { const d = new Date(String(at).replace(' ', 'T').replace(/(\+00(:00)?|Z)?$/, 'Z')); return isNaN(d) ? '' : d.toLocaleTimeString('ru', {hour: '2-digit', minute: '2-digit'}) };
-async function chat(side) {
+async function chat(side, soft) {
   if (!g.recipient) return screen(home, el('h1', {}, 'Чаты'), info('Анонимная переписка', 'После жеребьёвки здесь можно писать своему Санте и тому, кому дарите вы. Имя Санты останется в секрете.'));
   const mySanta = side === 'santa';
   const list = el('div', {class: 'chat', role: 'log', 'aria-label': 'Сообщения'}), quick = el('div', {class: 'quick'});
   const input = el('input', {name: 'text', required: '', maxlength: 1000, placeholder: 'Сообщение…', 'aria-label': 'Сообщение', autocomplete: 'off', enterkeyhint: 'send'});
-  const phrases = mySanta ? ['Привет, Санта! 👋', 'Спасибо! 🎄'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
+  const phrases = mySanta ? ['Привет, Санта!', 'Спасибо!'] : ['Какой у тебя размер?', 'Какой цвет любишь?', 'Что тебя порадует?'];
   const used = new Set();
   const paintQuick = () => quick.replaceChildren(...phrases.filter(t => !used.has(t)).map(t => btn(t, () => { input.value = t; used.add(t); paintQuick(); input.focus() }, 'ghost small')));
   let seen = '';
-  const refresh = async () => {
-    const m = await api(`/groups/${gid}/chat/${side}`), now = JSON.stringify(m); if (now === seen) return; seen = now;
+  const path = `/groups/${gid}/chat/${side}`;
+  const refresh = async cached => {
+    const m = await read(path, cached), now = JSON.stringify(m); if (now === seen) return; seen = now;
     m.filter(x => x.mine).forEach(x => used.add(x.text)); paintQuick();  // отправленные подсказки больше не предлагаем
     list.replaceChildren(...(m.length ? m.map(x => el('div', {class: x.mine ? 'msg mine' : 'msg'}, el('span', {}, x.text), el('time', {}, clock(x.at))))
       : [el('p', {class: 'empty'}, mySanta ? 'Сообщений пока нет. Можно намекнуть Санте о желаниях.' : 'Сообщений пока нет. Спросите про размер, цвет или вкусы.')]));
     requestAnimationFrame(() => list.scrollTop = list.scrollHeight);
   };
-  await refresh();
+  await refresh(soft);
   const composer = el('form', {class: 'composer', onsubmit: run(async () => {
     const text = input.value.trim(); if (!text) return;
     await api(`/groups/${gid}/chat/${side}`, 'POST', {text}); input.value = ''; await refresh() })},
-    input, el('button', {'aria-label': 'Отправить'}, '➤'));
-  const sw = (key, text) => { const b = btn(text, () => go('chat', key), 'ghost small'); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
-  screen(home, el('h1', {}, 'Чаты'), el('div', {class: 'switch'}, sw('santa', '🎅 Мой Санта'), sw('recipient', '🎁 Кому дарю')),
+    input, el('button', {'aria-label': 'Отправить'}, ico('send')));
+  const sw = (key, text, icon) => { const b = btn(text, () => go('chat', key), 'ghost small', icon); if (key === side) b.setAttribute('aria-pressed', 'true'); return b };
+  screen(home, el('h1', {}, 'Чаты'), el('div', {class: 'switch'}, sw('santa', 'Мой Санта', 'santa'), sw('recipient', 'Кому дарю', 'gift')),
     el('section', {class: 'messenger'},
-      el('header', {}, el('span', {class: 'avatar', 'aria-hidden': 'true'}, mySanta ? '🎅' : '🎁'),
+      el('header', {}, el('span', {class: 'avatar face', 'aria-hidden': 'true'}, ico(mySanta ? 'santa' : 'gift')),
         el('div', {class: 'grow'}, el('b', {}, mySanta ? 'Ваш Qūpia Santa' : g.recipient.name), el('small', {}, mySanta ? 'Кто это, пока секрет' : 'Не видит вашего имени'))),
       list, quick, composer),
     mySanta && receivedButton());
   list.scrollTop = list.scrollHeight;
+  if (soft) refresh().catch(() => {});
   timer = setInterval(() => refresh().catch(() => {}), 4000);
 }
 
+function snow() {  // редкий снег вразнобой, без «сетки»
+  const r = (a, b) => (a + Math.random() * (b - a)).toFixed(2);
+  document.getElementById('snow').replaceChildren(...Array.from({length: 18}, () => {
+    const s = r(2, 5), t = r(11, 22);
+    return el('i', {style: `left:${r(0, 100)}%;width:${s}px;height:${s}px;opacity:${r(.25, .7)};animation-duration:${t}s;animation-delay:-${r(0, t)}s`});
+  }));
+}
 async function start() {
+  snow(); try { tg?.setHeaderColor?.('#6e0a14'); tg?.setBackgroundColor?.('#6e0a14') } catch {}
+  ['money', 'gift', 'calendar', 'scroll', 'chat', 'check', 'send', 'santa', 'spark', 'plus'].forEach(n => new Image().src = `img/i/${n}.webp`);
   nav.hidden = true; loading('Входим через Telegram…');
   await signIn();
   if (auth.state !== 'authenticated') return problem('Qūpia Santa', auth.error, auth.state === 'error' && start);

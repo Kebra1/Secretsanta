@@ -17,6 +17,7 @@ async function api(path, method = 'GET', body) {
     window.onAuthLost?.();
   }
   if (!r.ok) throw new ApiError(typeof data.detail === 'string' ? data.detail : 'Проверьте заполненные поля', r.status);
+  if (method !== 'GET' && typeof cache !== 'undefined') cache.delete('/groups');  // список групп мог измениться
   return data;
 }
 

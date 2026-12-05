@@ -17,7 +17,7 @@ function normalizeLink(text) {
 function wishCard(item, ...actions) {
   const all = [item.url, ...item.extra_links].filter(l => /^https?:\/\//.test(l));
   return card(item.has_photo && wishPhoto(item), el('div', {class: 'grow'}, el('b', {}, item.title), item.comment && el('p', {class: 'sub multiline'}, item.comment),
-    el('div', {class: 'chips'}, all.map(l => el('a', {class: 'chip', href: l, target: '_blank', rel: 'noopener noreferrer'}, '🔗 ' + host(l))))),
+    el('div', {class: 'chips'}, all.map(l => el('a', {class: 'chip', href: l, target: '_blank', rel: 'noopener noreferrer'}, host(l))))),
     actions.some(Boolean) && el('div', {class: 'actions'}, actions));
 }
 function area(label, name, value, max, placeholder) {
@@ -34,13 +34,14 @@ function saveAbout(group, status) {
     try {
       await api(`/groups/${group}/wishlist/me`, 'PATCH', draft);
       if (drafts.get(group) === draft) drafts.delete(group);
+      const kept = cache.get(`/groups/${group}/wishlist/me`); if (kept) Object.assign(kept, draft);
       status.textContent = '✓ Сохранено';
     } catch (e) { status.textContent = 'Не сохранено: ' + e.message }
   });
   return saving;
 }
 const splitDont = text => (text || '').split(/[\n,;]+/).map(t => t.trim()).filter(Boolean);
-const dontList = (items, remove) => el('ul', {class: 'dont-list'}, items.map((t, n) => el('li', {}, el('span', {class: 'grow'}, '🚫 ' + t),
+const dontList = (items, remove) => el('ul', {class: 'dont-list'}, items.map((t, n) => el('li', {}, ico('nogift'), el('span', {class: 'grow'}, t),
   remove && el('button', {type: 'button', class: 'ghost small', 'aria-label': 'Убрать: ' + t, onclick: () => remove(n)}, '✕'))));
 
 function aboutForm(w, onCount) {
@@ -70,16 +71,16 @@ function aboutForm(w, onCount) {
     items = all(); input.value = ''; paint(); touch(0); input.focus();
   };
   const node = el('form', {onsubmit: e => { e.preventDefault(); push() }, oninput: () => touch(800), onchange: () => { if (drafts.has(group)) now() }},
-    heading, list, status, add, el('button', {}, '➕ Добавить в «не дарить»'), sizes);
+    heading, list, status, add, el('button', {}, ico('plus'), 'Добавить в «не дарить»'), sizes);
   paint();
   if (drafts.has(group)) saveAbout(group, status);
   return node;
 }
 
-async function myWishlist(saved = '') {
+async function myWishlist(saved = '', soft) {
   await guard(async () => {
     await saving;
-    const w = await api(wishApi() + '/me'), ro = !w.editable, n = w.items.length;
+    const w = await read(wishApi() + '/me', soft), ro = !w.editable, n = w.items.length;
     const move = async (index, step) => { const ids = w.items.map(i => i.id); [ids[index], ids[index + step]] = [ids[index + step], ids[index]]; await api(wishApi() + '/me/order', 'PUT', {ids}); await myWishlist() };
     const list = w.items.map((item, k) => wishCard({...item, title: `${k + 1}. ${item.title}`},
       !ro && btn('Изменить', () => wishForm(item), 'ghost small'),
@@ -97,10 +98,10 @@ async function myWishlist(saved = '') {
       el('h1', {}, 'Моё письмо'), el('p', {class: 'on-red'}, w.group_name),
       saved && el('div', {class: 'card ok', role: 'status'}, saved), ro && card('Наступил день вручения или группа закрыта: письмо можно только читать.'),
       summary,
-      el('h2', {}, '🎁 Хочу получить'),
+      title2('gift', 'Хочу получить'),
       n ? list : card(el('b', {}, 'В письме пока пусто.'), el('p', {class: 'sub'}, 'Добавьте то, что порадует вас!')),
-      !ro && n < 20 && btn('➕ Добавить желание', () => wishForm(), 'primary'),
-      el('h2', {}, '🚫 Не дарить и размеры'), about, !ro && assistant('wish'));
+      !ro && n < 20 && btn('Добавить желание', () => wishForm(), 'primary', 'plus'),
+      title2('nogift', 'Не дарить и размеры'), about, !ro && assistant('wish'));
   }, () => myWishlist());
 }
 
