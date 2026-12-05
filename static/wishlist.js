@@ -46,14 +46,15 @@ const splitDont = text => (text || '').split(/[\n,;]+/).map(t => t.trim()).filte
 const dontList = (items, remove) => el('ul', {class: 'dont-list'}, items.map((t, n) => el('li', {}, ico('nogift'), el('span', {class: 'grow'}, t),
   remove && el('button', {type: 'button', class: 'ghost small', 'aria-label': 'Убрать: ' + t, onclick: () => remove(n)}, '✕'))));
 
-// «не дарить», дополнительная информация и адрес в одной форме с одной кнопкой внизу
+// три отдельных блока (не дарить, размеры, доставка) с одной общей кнопкой сохранения
+const block = (icon, title, ...kids) => el('section', {class: 'card block'}, title2(icon, title), kids.flat());
 function aboutForm(w, onCount, ro) {
   const group = w.group_id, value = {dont_gift: w.dont_gift, sizes: w.sizes, address: w.address, ...drafts.get(group)};
   let items = splitDont(value.dont_gift), wait;
   const status = el('p', {class: 'save-status', role: 'status'}, 'Сохраняется автоматически');
   const list = el('div', {});
   const input = el('input', {name: 'dont_new', maxlength: 150, placeholder: 'Например: парфюм', enterkeyhint: 'done', autocomplete: 'off', 'aria-label': 'Что не дарить'});
-  const extra = area('Дополнительная информация', 'sizes', value.sizes, 100, 'Например: футболка 42 размера');
+  const extra = area('Напишите размеры или другие подсказки', 'sizes', value.sizes, 100, 'Например: футболка размера M, обувь 42 размера');
   const address = area('Адрес доставки (по желанию)', 'address', value.address, 300, 'Город, улица, дом, квартира, телефон для курьера');
   const all = () => [...items, ...splitDont(input.value)];  // набранное, но ещё не добавленное, тоже сохраняется
   const read = () => ({...(ro ? {} : {dont_gift: all().join('\n'), sizes: extra.querySelector('textarea').value}), address: address.querySelector('textarea').value});
@@ -73,12 +74,14 @@ function aboutForm(w, onCount, ro) {
     items = all(); input.value = ''; paint(); touch(0); input.focus();
   };
   input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); push() } };
-  const done = el('button', {}, ico('check'), 'Сохранить');
+  const done = el('button', {class: 'primary'}, ico('check'), 'Сохранить');
   const node = el('form', {class: 'about', oninput: () => touch(1500), onchange: () => { if (drafts.has(group)) now() },
     onsubmit: run(async () => { if (!ro && splitDont(input.value).length) push(); drafts.set(group, read()); await now() })},
-    ro ? [el('b', {}, 'Пожалуйста, не дарите'), items.length ? list : el('p', {}, '—'), w.sizes && el('p', {class: 'multiline'}, 'Дополнительно: ' + w.sizes)]
-      : [el('b', {}, 'Что не дарить'), el('div', {class: 'add-row'}, input, el('button', {type: 'button', class: 'add', 'aria-label': 'Добавить в «не дарить»', onclick: push}, '+')), list, extra],
-    address, el('p', {class: 'date-hint'}, 'Адрес увидит только ваш Тайный Санта после жеребьёвки. Организатор и другие участники в приложении его не видят.'), status, done);
+    block('nogift', ro ? 'Пожалуйста, не дарите' : 'Что не дарить', ro ? (items.length ? list : el('p', {}, '—'))
+      : [el('p', {class: 'sub'}, 'То, что вам точно не нужно. Добавляйте по одному.'), el('div', {class: 'add-row'}, input, el('button', {type: 'button', class: 'add', 'aria-label': 'Добавить в «не дарить»', onclick: push}, '+')), list]),
+    block('scroll', 'Размеры и подсказки', ro ? el('p', {class: 'multiline'}, w.sizes || '—') : extra),
+    block('gift', 'Доставка', address, el('p', {class: 'date-hint'}, 'Адрес увидит только ваш Тайный Санта после жеребьёвки. Организатор и другие участники в приложении его не видят.')),
+    status, done);
   paint();
   if (drafts.has(group)) saveAbout(group, status);
   return node;
@@ -128,7 +131,7 @@ async function myWishlist(saved = '', soft) {
       title2('gift', 'Хочу получить'),
       n ? list : card(el('b', {}, 'Список пока пуст.'), el('p', {class: 'sub'}, 'Добавьте то, что порадует вас: ваш Санта увидит это после жеребьёвки.')),
       !ro && n < 20 && btn('Добавить желание', () => wishForm(undefined, unfinished && !d.id ? d : undefined), 'primary', 'plus'),
-      title2('scroll', 'Для моего Санты'), about, !ro && assistant('wish'));
+      about, !ro && assistant('wish'));
   }, () => myWishlist());
 }
 
@@ -182,7 +185,7 @@ function recipientLetter(w) {
   return el('div', {class: 'card letter'}, title2('scroll', 'Хочет получить'),
     w.items.length ? el('ol', {class: 'wants'}, w.items.map(letterItem)) : el('p', {class: 'sub'}, 'Пока ничего не написано. Можно спросить анонимно или взять идею у помощника.'),
     dont.length > 0 && el('section', {}, el('h3', {}, 'Не дарить'), el('div', {class: 'nos'}, dont.map(t => el('span', {}, t)))),
-    w.sizes && el('section', {}, el('h3', {}, 'Дополнительная информация'), el('p', {class: 'multiline'}, w.sizes)),
+    w.sizes && el('section', {}, el('h3', {}, 'Размеры и подсказки'), el('p', {class: 'multiline'}, w.sizes)),
     w.address && el('section', {}, el('h3', {}, 'Адрес доставки'), el('p', {class: 'multiline'}, w.address), el('p', {class: 'sub'}, 'Не передавайте адрес другим людям.'),
       btn('Скопировать адрес', copy, 'ghost small')));
 }
