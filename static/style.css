@@ -72,3 +72,6 @@ nav .icon{width:28px;height:28px;background:currentColor;-webkit-mask:var(--ic) 
 .logo{display:block;align-self:center;width:min(240px,64%);height:auto;border-radius:50%;border:4px solid var(--gold);box-shadow:0 14px 28px #2a040888}
 .tree{width:min(260px,76%)}
 .logo{width:min(260px,70%);border-radius:30px}.brand{align-self:center;margin:0;font-size:26px;color:var(--gold)}
+body{background:#800a11}body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(#ff5a5a14,#00000033),url(img/bg.jpg) center top/430px repeat}
+html{background:#800a11}body{background:none}
+button.ghost{background:#5c0710cc}.card button.ghost,form button.ghost{background:none}.messenger .quick button{background:#f6e3dd}.card button.ghost.small{background:none}
