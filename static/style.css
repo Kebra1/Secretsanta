@@ -214,3 +214,6 @@ button.talk{background:linear-gradient(#17737f,#0f545d);color:#fff;border:1.5px 
 .wants li .sub,.onelist .sub,.letter section p,.block p.sub,.date-hint,.list-hint{font-weight:500}
 .letter h3{font-weight:800}.unwanted .dont-list li{font-weight:700;font-size:15px}
 .tile-open span{font-weight:700}.tile-open small{font-weight:500}.card>.sub{font-weight:500}
+
+/* список «не хочу»: каждая вещь отдельной карточкой */
+.card.dont-item{display:flex;align-items:center;gap:12px;border-left:5px solid var(--red)}.dont-item .ic{width:30px;height:30px;flex:none}.dont-item b{min-width:0;overflow-wrap:anywhere}.card.dont-item button{width:auto;flex:none;margin:0}
