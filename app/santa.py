@@ -20,19 +20,13 @@ def details(gid: UUID, u=ME, con=DB):
     s = con.execute("SELECT COUNT(*) total, COALESCE(SUM(bought),0) bought, COALESCE(SUM(received),0) received FROM pairs WHERE group_id=?", (gid,)).fetchone()
     mine = con.execute("SELECT p.bought,u.display_name name FROM pairs p JOIN users u ON u.id=p.receiver WHERE group_id=? AND giver=?", (gid, u["id"])).fetchone()
     incoming = con.execute("SELECT received FROM pairs WHERE group_id=? AND receiver=?", (gid, u["id"])).fetchone()
-    votes = [r["user_id"] for r in con.execute("SELECT user_id FROM votes WHERE group_id=?", (gid,)).fetchall()]
     out = {**summary(g, len(members)), "role": g["role"], "is_owner": g["owner_id"] == u["id"], "draw_error": g["draw_error"],
            "can_delete": g["owner_id"] == u["id"] and deletable(g),
            "members": members, "unread": unread(con, gid, u["id"]), "progress": {k: int(s[k]) for k in ("total", "bought", "received")},
            "recipient": None, "received": bool(incoming and incoming["received"]),
-           "reveal": {"open": g["status"] != "OPEN" and g["status"] != "CANCELLED" and str(today()) >= g["exchange_date"],
-                      "votes": len(votes), "need": len(members) // 2 + 1, "voted": u["id"] in votes, "pairs": None}}
+           "reveal": reveal_view(con, g, u["id"])}
     if mine:
         out["recipient"] = {"name": mine["name"], "bought": bool(mine["bought"])}
-    if g["revealed"]:
-        rows = con.execute("SELECT a.display_name giver, b.display_name receiver FROM pairs p JOIN users a ON a.id=p.giver "
-                           "JOIN users b ON b.id=p.receiver WHERE p.group_id=? ORDER BY a.display_name", (gid,)).fetchall()
-        out["reveal"]["pairs"] = [dict(r) for r in rows]
     out["my_exclusions"] = [r["other_id"] for r in con.execute("SELECT other_id FROM personal_exclusions WHERE group_id=? AND user_id=?", (gid, u["id"])).fetchall()]
     if out["is_owner"]:
         out["exclusions"] = [dict(r) for r in con.execute("SELECT a,b FROM exclusions WHERE group_id=?", (gid,)).fetchall()]
@@ -172,17 +166,78 @@ def received(gid: UUID, u=ME, con=DB):
     con.execute("UPDATE pairs SET received=1 WHERE id=?", (p["id"],))
     return {"ok": True}
 
-@router.post("/groups/{gid}/reveal")
-def vote_reveal(gid: UUID, bg: BackgroundTasks, u=ME, con=DB):
-    gid = str(gid)
+# ---------- раскрытие: только по согласию самого Санты ----------
+def reveal_open(g):
+    return g["status"] not in ("OPEN", "CANCELLED") and str(today()) >= g["exchange_date"]
+
+def all_agreed(con, gid):
+    r = con.execute("SELECT COUNT(*) total, COALESCE(SUM(CASE WHEN reveal_choice=1 THEN 1 ELSE 0 END),0) yes FROM pairs WHERE group_id=?", (gid,)).fetchone()
+    return r["total"] > 0 and r["total"] == int(r["yes"])
+
+def reveal_view(con, g, uid):
+    out = {"open": reveal_open(g), "mine": None, "locked": False, "santa": None, "name": None, "list": False}
+    if not out["open"]:
+        return out
+    gave = con.execute("SELECT reveal_choice,santa_seen FROM pairs WHERE group_id=? AND giver=?", (g["id"], uid)).fetchone()
+    got = con.execute("SELECT p.reveal_choice,p.santa_seen,u.display_name name FROM pairs p JOIN users u ON u.id=p.giver "
+                      "WHERE p.group_id=? AND p.receiver=?", (g["id"], uid)).fetchone()
+    out["list"] = all_agreed(con, g["id"])
+    if gave:
+        out["mine"] = None if gave["reveal_choice"] is None else bool(gave["reveal_choice"])
+        out["locked"] = bool(gave["santa_seen"]) or out["list"]
+    if got:
+        choice = got["reveal_choice"]
+        out["santa"] = "pending" if choice is None else "anonymous" if not choice else "seen" if got["santa_seen"] else "ready"
+        if out["santa"] == "seen":  # имя уходит только после согласия Санты и просьбы получателя
+            out["name"] = got["name"]
+    return out
+
+def revealing(con, gid, u):
     con.lock_group(gid)
     g = active(con, gid, u)
-    if g["status"] == "OPEN" or str(today()) < g["exchange_date"]:
-        raise HTTPException(409, "Раскрыть пары можно только в день вручения")
-    con.execute("INSERT INTO votes(group_id,user_id) VALUES(?,?) ON CONFLICT DO NOTHING", (gid, u["id"]))
-    ids = [r["user_id"] for r in con.execute("SELECT user_id FROM group_members WHERE group_id=?", (gid,)).fetchall()]
-    count = con.execute("SELECT COUNT(*) c FROM votes WHERE group_id=?", (gid,)).fetchone()["c"]
-    if count > len(ids) // 2 and not g["revealed"]:
-        con.execute("UPDATE groups SET revealed=1, status='COMPLETED' WHERE id=?", (gid,))
-        notify(bg, con, ids, "🎁 Секреты раскрыты! Посмотрите, кто кому дарил.")
+    if not reveal_open(g):
+        raise HTTPException(409, "Раскрытие откроется в день вручения")
+    return g
+
+class ChoiceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reveal: bool
+
+@router.post("/groups/{gid}/reveal/choice")
+def reveal_choice(gid: UUID, body: ChoiceIn, bg: BackgroundTasks, u=ME, con=DB):
+    gid = str(gid)
+    g = revealing(con, gid, u)
+    p = con.execute("SELECT * FROM pairs WHERE group_id=? AND giver=?", (gid, u["id"])).fetchone()
+    if not p:
+        raise HTTPException(409, "У вас нет получателя")
+    if p["reveal_choice"] == int(body.reveal):
+        return {"ok": True}
+    if not body.reveal and (p["santa_seen"] or all_agreed(con, gid)):
+        raise HTTPException(409, "Вас уже могли увидеть: отменить раскрытие нельзя")
+    con.execute("UPDATE pairs SET reveal_choice=? WHERE id=?", (int(body.reveal), p["id"]))
+    if body.reveal:
+        notify(bg, con, [p["receiver"]], f"🎁 «{g['name']}»: ваш Тайный Санта готов раскрыться. Загляните в приложение.")
+    if not con.execute("SELECT 1 FROM pairs WHERE group_id=? AND reveal_choice IS NULL", (gid,)).fetchone():
+        con.execute("UPDATE groups SET status='COMPLETED' WHERE id=?", (gid,))  # все определились
     return {"ok": True}
+
+@router.post("/groups/{gid}/reveal/santa")
+def reveal_santa(gid: UUID, u=ME, con=DB):
+    gid = str(gid)
+    revealing(con, gid, u)
+    p = con.execute("SELECT * FROM pairs WHERE group_id=? AND receiver=?", (gid, u["id"])).fetchone()
+    if not p or p["reveal_choice"] != 1:
+        raise HTTPException(409, "Ваш Санта пока не разрешил себя раскрыть")
+    con.execute("UPDATE pairs SET santa_seen=1 WHERE id=?", (p["id"],))
+    return {"name": con.execute("SELECT display_name FROM users WHERE id=?", (p["giver"],)).fetchone()["display_name"]}
+
+@router.get("/groups/{gid}/reveal/pairs")
+def reveal_pairs(gid: UUID, u=ME, con=DB):
+    gid = str(gid)
+    g = active(con, gid, u)
+    # весь список только при согласии всех: иначе анонимного Санту легко вычислить методом исключения
+    if not reveal_open(g) or not all_agreed(con, gid):
+        raise HTTPException(409, "Список откроется, когда все Санты согласятся раскрыться")
+    rows = con.execute("SELECT a.display_name giver, b.display_name receiver FROM pairs p JOIN users a ON a.id=p.giver "
+                       "JOIN users b ON b.id=p.receiver WHERE p.group_id=? ORDER BY a.display_name", (gid,)).fetchall()
+    return [dict(r) for r in rows]

@@ -284,12 +284,30 @@ async function mainTab(soft) {
     if (g.recipient) out.push(btn('Посмотреть, кому я дарю', () => go('gift'), 'primary', 'gift'));
     out.push(tree(p.bought, p.total), el('div', {class: 'stats'}, [['Куплено', `${p.bought} из ${p.total}`], ['Получено', `${p.received} из ${p.total}`]].map(([a, b]) => card(a, el('b', {}, b)))), receivedButton());
   }
-  const rv = g.reveal;
-  if (rv.pairs) out.push(el('h2', {}, 'Кто кому дарил'), ...rv.pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, ico('santa'), ` ${x.giver}  →  `, ico('gift'), ` ${x.receiver}`)));
-  else if (rv.open) out.push(card(`Раскрыть, кто кому дарил? Голосов: ${rv.votes} из ${rv.need}`),
-    rv.voted ? card(line('check', 'Ваш голос учтён')) : btn('Голосую за раскрытие', async () => { await api(`/groups/${gid}/reveal`, 'POST'); await load() }, 'primary'));
+  if (!open && !cancelled) out.push(...revealBlock());
   if (cancelled || g.status === 'COMPLETED') out.push(deleteButton());
   return out;
+}
+function revealBlock() {
+  const rv = g.reveal;
+  if (!rv.open) return [card(el('b', {}, 'Раскрытие Сант'), el('p', {class: 'sub'}, `Откроется ${day(g.exchange_date)}. Каждый сам решит, раскрываться ли.`))];
+  const choose = (reveal, question) => async () => { if (await ask(question)) { await api(`/groups/${gid}/reveal/choice`, 'POST', {reveal}); await load() } };
+  const yes = choose(true, 'Раскрыться? Тот, кому вы дарили, сможет узнать ваше имя.');
+  const no = choose(false, 'Остаться анонимным? Получатель не узнает, что это были вы.');
+  const mine = g.recipient && el('div', {class: 'card fancy'}, el('h2', {}, 'Вы были Сантой'),
+    rv.mine === null ? [el('p', {class: 'sub'}, `Раскрыться человеку по имени ${g.recipient.name}? Без вашего согласия имя не узнает никто.`), btn('Да, раскрыться', yes, 'primary', 'santa'), btn('Остаться анонимным', no, 'ghost')]
+      : rv.mine ? [line('check', 'Получатель может узнать, что это вы'), !rv.locked && btn('Передумать и остаться анонимным', no, 'ghost')]
+      : [el('p', {}, 'Вы остаётесь Тайным Сантой.'), btn('Передумать и раскрыться', yes, 'ghost')]);
+  const theirs = rv.santa && el('div', {class: 'card fancy'}, el('h2', {}, 'Ваш Санта'),
+    rv.santa === 'seen' ? [el('p', {class: 'sub'}, 'Вам дарил подарок'), el('p', {class: 'name reveal'}, rv.name)]
+      : rv.santa === 'ready' ? [el('p', {class: 'sub'}, 'Санта готов раскрыться. Хотите узнать? Если нет, просто не нажимайте.'), btn('Узнать, кто был моим Сантой', async () => { await api(`/groups/${gid}/reveal/santa`, 'POST'); await load() }, 'primary', 'gift')]
+      : el('p', {}, rv.santa === 'anonymous' ? 'Тайный Санта решил остаться анонимным.' : 'Санта ещё не решил, раскрываться ли.'));
+  return [mine, theirs, rv.list && btn('Кто кому дарил', pairsScreen, '', 'scroll')].filter(Boolean);
+}
+async function pairsScreen() {
+  const pairs = await api(`/groups/${gid}/reveal/pairs`);
+  screen(load, el('h1', {}, 'Кто кому дарил'), el('p', {class: 'on-red'}, 'Все Санты согласились раскрыться'),
+    pairs.map((x, i) => el('div', {class: 'card reveal', style: `animation-delay:${i * .45}s`}, ico('santa'), ` ${x.giver}  →  `, ico('gift'), ` ${x.receiver}`)));
 }
 function peopleTab() {
   const open = g.status === 'OPEN', nm = id => g.members.find(m => m.id === id)?.name;

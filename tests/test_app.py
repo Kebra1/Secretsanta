@@ -52,16 +52,15 @@ def test_auto_draw_and_reveal(user):
     from app.jobs import tick
     gid, _ = group(user, 3)
     path = f"/groups/{gid}"
-    assert user(1)("POST", path + "/reveal").status_code == 409
+    assert user(1)("POST", path + "/reveal/choice", json={"reveal": True}).status_code == 409
     tick(date.fromisoformat(day(5)))
     assert user(2)("GET", path).json()["recipient"]
-    assert user(1)("POST", path + "/reveal").status_code == 409  # рано
+    assert user(1)("POST", path + "/reveal/choice", json={"reveal": True}).status_code == 409  # рано
     sql("UPDATE groups SET draw_date='2020-01-01', exchange_date='2020-01-02'")
-    user(1)("POST", path + "/reveal")
-    assert user(1)("GET", path).json()["reveal"]["pairs"] is None
-    user(2)("POST", path + "/reveal")
-    done = user(3)("GET", path).json()
-    assert len(done["reveal"]["pairs"]) == 3 and done["status"] == "COMPLETED"
+    for n in (1, 2, 3):
+        assert user(n)("POST", path + "/reveal/choice", json={"reveal": True}).status_code == 200
+    assert len(user(3)("GET", path + "/reveal/pairs").json()) == 3
+    assert user(3)("GET", path).json()["status"] == "COMPLETED"
     assert user(1)("PATCH", path, json={"name": "x"}).status_code == 409
 
 def test_profile(user):

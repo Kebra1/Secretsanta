@@ -52,7 +52,7 @@ def items(con, wishlist_id):
 
 def content(con, gid, uid):
     w = con.execute("SELECT * FROM wishlists WHERE group_id=? AND user_id=?", (gid, uid)).fetchone()
-    return {"dont_gift": w["dont_gift"] if w else "", "sizes": w["sizes"] if w else "", "items": items(con, w["id"]) if w else []}
+    return {"address": w["address"] if w else "", "dont_gift": w["dont_gift"] if w else "", "sizes": w["sizes"] if w else "", "items": items(con, w["id"]) if w else []}
 
 def own_item(con, gid, uid, item_id):
     row = con.execute("SELECT i.* FROM wishlist_items i JOIN wishlists w ON w.id=i.wishlist_id WHERE i.id=? AND w.group_id=? AND w.user_id=?",

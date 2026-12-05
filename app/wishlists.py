@@ -48,6 +48,9 @@ class ListPatch(Strict):
     dont_gift: text(1000) | None = None
     sizes: text(100) | None = None
 
+class AddressIn(Strict):
+    address: text(300)
+
 class OrderIn(Strict):
     ids: list[UUID] = Field(max_length=service.MAX_ITEMS)
 
@@ -69,6 +72,14 @@ def update(gid: UUID, body: ListPatch, u=ME, con=DB):
         columns = ",".join(f"{k}=?" for k in changes)
         con.execute(f"UPDATE wishlists SET {columns}, updated_at=? WHERE id=?", (*changes.values(), utcnow(), w["id"]))
     return mine_view(con, group, u["id"])
+
+# адрес можно изменить или стереть в любой момент, даже когда письмо уже только для чтения
+@router.put("/me/address")
+def address(gid: UUID, body: AddressIn, u=ME, con=DB):
+    group = member_group(con, str(gid), u)
+    w = service.ensure(con, group["id"], u["id"])
+    con.execute("UPDATE wishlists SET address=?, updated_at=? WHERE id=?", (body.address, utcnow(), w["id"]))
+    return {"address": body.address}
 
 @router.post("/me/items", status_code=201)
 def add(gid: UUID, body: ItemIn, u=ME, con=DB):

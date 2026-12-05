@@ -77,6 +77,20 @@ function aboutForm(w, onCount) {
   return node;
 }
 
+// адрес необязателен и виден только тому, кто дарит этому человеку
+function addressForm(w) {
+  const box = area('Адрес доставки (по желанию)', 'address', w.address, 300, 'Город, улица, дом, квартира, телефон для курьера');
+  const status = el('p', {class: 'save-status', role: 'status', ...(w.address ? {} : {hidden: ''})}, '✓ Адрес сохранён');
+  const remove = btn('Удалить адрес', async () => { if (await ask('Удалить адрес?')) await keep('') }, 'ghost');
+  remove.hidden = !w.address;
+  const keep = async value => {
+    const r = await api(`/groups/${w.group_id}/wishlist/me/address`, 'PUT', {address: value});
+    w.address = r.address; box.querySelector('textarea').value = r.address; remove.hidden = status.hidden = !r.address;
+    const kept = cache.get(`/groups/${w.group_id}/wishlist/me`); if (kept) kept.address = r.address;
+  };
+  return form([el('p', {class: 'sub'}, 'Увидит только ваш Тайный Санта после жеребьёвки. Организатор и другие участники в приложении его не видят.'), box, status, remove], 'Сохранить адрес', d => keep(d.address.trim()));
+}
+
 async function myWishlist(saved = '', soft) {
   await guard(async () => {
     await saving;
@@ -101,7 +115,7 @@ async function myWishlist(saved = '', soft) {
       title2('gift', 'Хочу получить'),
       n ? list : card(el('b', {}, 'В письме пока пусто.'), el('p', {class: 'sub'}, 'Добавьте то, что порадует вас!')),
       !ro && n < 20 && btn('Добавить желание', () => wishForm(), 'primary', 'plus'),
-      title2('nogift', 'Не дарить и размеры'), about, !ro && assistant('wish'));
+      title2('nogift', 'Не дарить и размеры'), about, title2('gift', 'Доставка'), addressForm(w), !ro && assistant('wish'));
   }, () => myWishlist());
 }
 
@@ -137,6 +151,8 @@ async function recipientWishlist() {
     screen(load, el('h1', {}, w.recipient_name), el('p', {class: 'on-red'}, 'Письмо вашего получателя · ' + w.group_name),
       el('h2', {}, 'Хочет получить'), w.items.length ? w.items.map(i => wishCard(i)) : card('Получатель пока ничего не добавил.'),
       el('h2', {}, 'Не дарить'), card(splitDont(w.dont_gift).length ? dontList(splitDont(w.dont_gift)) : el('p', {}, 'Ничего не указано'), w.sizes && el('p', {}, 'Размеры: ' + w.sizes)),
+      w.address && [el('h2', {}, 'Адрес доставки'), card(el('p', {class: 'multiline'}, w.address), el('p', {class: 'sub'}, 'Не передавайте адрес другим людям.'),
+        btn('Скопировать адрес', async () => { try { await navigator.clipboard.writeText(w.address); say('Адрес скопирован') } catch { say('Выделите адрес и скопируйте вручную') } }, 'ghost'))],
       btn('Обновить', recipientWishlist, 'ghost'));
   }, recipientWishlist);
 }

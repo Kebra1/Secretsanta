@@ -64,7 +64,7 @@ def test_privacy_before_and_after_draw(user):
     seen = {}
     for n in (1, 2, 3, 4):
         r = user(n)("GET", path(gid, f"/recipient?recipient_user_id={user(n).id}"))
-        assert set(r.json()) == {"recipient_name", "group_name", "items", "dont_gift", "sizes"}
+        assert set(r.json()) == {"recipient_name", "group_name", "items", "dont_gift", "sizes", "address"}
         seen[n] = int(r.json()["items"][0]["title"].split("-")[1])
         assert seen[n] != n and "секрет" not in user(n)("GET", f"/groups/{gid}").text
     assert sorted(seen.values()) == [1, 2, 3, 4]
