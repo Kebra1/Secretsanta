@@ -52,30 +52,36 @@ def parse_ideas(answer: str) -> list[dict]:
     except Exception:
         return []
 
+MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")  # быстрые модели; вторая — запасная
+
 def ask_gemini(prompt: str) -> str:
-    model = os.getenv("GEMINI_MODEL") or "gemini-flash-latest"
-    try:
-        r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                       headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()}, timeout=25,
-                       json={"systemInstruction": {"parts": [{"text": RULES}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-                             "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA}})
-        if r.status_code == 429:
-            raise HTTPException(429, "ИИ-помощник занят: попробуйте через минуту")
-        if r.status_code in (400, 401, 403, 404):
-            print("ai: настройка", r.status_code)  # неверный ключ или название модели
-            raise HTTPException(502, "ИИ-помощник настроен неверно: сообщите организаторам приложения")
-        r.raise_for_status()
-        parts = r.json()["candidates"][0]["content"]["parts"]
-        answer = "".join(p.get("text", "") for p in parts if not p.get("thought")).replace("**", "").strip()
-        if not answer:
-            raise ValueError("empty")
-        return answer[:6000]
-    except HTTPException:
-        raise
-    except Exception as e:
-        status = getattr(getattr(e, "response", None), "status_code", "")
-        print("ai:", type(e).__name__, status)  # без текста запроса и ключа
-        raise HTTPException(502, "ИИ-помощник сейчас не отвечает, попробуйте позже")
+    """Пробуем модели по очереди: если одна не успела, перегружена или отключена, спрашиваем следующую."""
+    own = os.getenv("GEMINI_MODEL")
+    problem = HTTPException(502, "ИИ-помощник сейчас не отвечает, попробуйте позже")
+    for model in ((own, *MODELS) if own else MODELS):
+        try:
+            r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+                           headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"].strip()}, timeout=20,
+                           json={"systemInstruction": {"parts": [{"text": RULES}]}, "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+                                 "generationConfig": {"responseMimeType": "application/json", "responseSchema": SCHEMA}})
+            if r.status_code in (400, 401, 403, 404):
+                print("ai: настройка", model, r.status_code)  # неверный ключ или название модели
+                problem = HTTPException(502, "ИИ-помощник настроен неверно: сообщите организаторам приложения")
+                continue
+            if r.status_code == 429:
+                print("ai: лимит", model)
+                problem = HTTPException(429, "ИИ-помощник занят: попробуйте через минуту")
+                continue
+            r.raise_for_status()
+            parts = r.json()["candidates"][0]["content"]["parts"]
+            answer = "".join(p.get("text", "") for p in parts if not p.get("thought")).replace("**", "").strip()
+            if not answer:
+                raise ValueError("empty")
+            return answer[:6000]
+        except Exception as e:
+            status = getattr(getattr(e, "response", None), "status_code", "")
+            print("ai:", model, type(e).__name__, status)  # без текста запроса и ключа
+    raise problem
 
 @router.post("/groups/{gid}/ai", dependencies=[rate_limit("ai", 6)])
 def assistant(gid: UUID, body: AskIn, user=ME):
