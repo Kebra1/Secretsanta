@@ -76,3 +76,4 @@ body{background:#800a11}body::before{content:"";position:fixed;inset:0;z-index:-
 html{background:#800a11}body{background:none}
 button.ghost{background:#5c0710cc}.card button.ghost,form button.ghost{background:none}.messenger .quick button{background:#f6e3dd}.card button.ghost.small{background:none}
 .tree{width:min(300px,84%)}.spark{animation:glow 2s ease-in-out infinite alternate}@keyframes glow{from{opacity:.7}}@media(prefers-reduced-motion:reduce){.spark{animation:none}}
+.scene{display:block;align-self:center;width:auto;height:auto;max-width:100%;max-height:44vh;flex:none;filter:drop-shadow(0 14px 24px #2a040877)}

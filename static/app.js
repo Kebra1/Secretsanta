@@ -74,9 +74,10 @@ async function home() {
     const groups = await api('/groups'), u = auth.user;
     screen(null,
       el('div', {class: 'row'}, el('h1', {}, 'Мои группы'), el('button', {type: 'button', class: 'plain me', onclick: run(profile)}, avatar(u), el('span', {}, 'Профиль'))),
+      el('img', {class: 'scene', src: 'img/scene.webp', alt: 'Санта расставляет подарки под ёлкой', width: 780, height: 714}),
       groups.length ? groups.map(x => el('button', {type: 'button', class: 'card group', onclick: run(() => openGroup(x.id))},
         el('div', {class: 'row'}, el('b', {}, x.name), badge(STATUS[x.status], x.status)), el('span', {class: 'sub'}, `${budget(x)} · участников: ${x.participants}`)))
-        : [santa(), el('h2', {class: 'brand'}, 'Qūpia Santa'), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
+        : [el('h2', {class: 'brand'}, 'Qūpia Santa'), info('Как это работает', 'Вы ещё не состоите ни в одной группе.',
           el('ol', {class: 'how'}, ['Создайте группу или откройте ссылку-приглашение от друга', 'Напишите письмо Санте: что хотите получить',
             'После жеребьёвки узнаете, кому дарите. Имена остаются в секрете'].map(t => el('li', {}, t))))],
       btn('➕ Создать группу', createScreen, 'primary'));
