@@ -204,7 +204,7 @@ function letterItem(item) {
   if (photo) { photo.className = 'thumb'; photo.onclick = () => photo.classList.toggle('open') }
   return el('li', {}, photo, el('div', {class: 'grow'}, el('b', {}, item.title), item.comment && el('p', {class: 'sub multiline'}, item.comment),
     el('div', {class: 'chips'}, links.map(l => el('a', {class: 'chip', href: l, target: '_blank', rel: 'noopener noreferrer'}, host(l))),
-      !links.length && el('a', {class: 'chip kaspi', href: market(item.title), target: '_blank', rel: 'noopener noreferrer'}, tr('Найти на Kaspi')))));
+      !links.length && el('span', {class: 'kaspi-note'}, tr('Можете найти в Kaspi')))));
 }
 function recipientLetter(w) {  // две отдельные карточки: что хочет и чего не хочет
   const dont = splitDont(w.dont_gift);

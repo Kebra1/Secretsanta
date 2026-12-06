@@ -215,7 +215,7 @@ T = [
 ("Для учёбы и работы", "Оқу мен жұмысқа", "For study and work"),
 ("Для дома", "Үйге", "For the home"),
 ("✓ Желание добавлено", "✓ Тілек қосылды", "✓ Wish added"),
-("Найти на Kaspi", "Kaspi-ден табу", "Find on Kaspi"),
+("Можете найти в Kaspi", "Kaspi-ден табуға болады", "You can find it on Kaspi"),
 ("В мой список", "Тізіміме", "Add to my list"),
 ("Идеи придумал ИИ: цены и наличие проверьте в магазине.", "Идеяларды ЖИ ұсынды: бағасы мен бар-жоғын дүкеннен тексеріңіз.", "Ideas are AI-generated: check prices and availability in the shop."),
 ("Ещё идеи", "Тағы идеялар", "More ideas"),
