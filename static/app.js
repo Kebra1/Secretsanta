@@ -290,6 +290,7 @@ function tree(lit, total) {  // картинку можно заменить в 
 const santa = () => el('img', {class: 'logo', src: 'img/santa.png', alt: 'Qūpia Santa', width: 480, height: 420});
 let thinking = 0;  // пока ИИ отвечает, экран не перерисовываем
 const advice = new Map();  // идеи переживают переключение вкладок
+const market = title => 'https://kaspi.kz/shop/search/?text=' + encodeURIComponent(title);
 function assistant(mode) {
   const gift = mode === 'gift', id = gid, key = id + mode + (gift ? g.recipient.name : '');
   const state = advice.get(key) || advice.set(key, {text: '', ideas: [], answer: '', seen: []}).get(key);
@@ -304,7 +305,7 @@ function assistant(mode) {
   };
   const paint = () => {
     out.replaceChildren(...state.ideas.map(i => el('div', {class: 'idea'}, el('b', {}, i.title), i.price && el('span', {class: 'price'}, i.price), i.why && el('p', {}, i.why),
-      el('div', {class: 'chips'}, el('span', {class: 'kaspi-note'}, tr('Можете найти в Kaspi')),
+      el('div', {class: 'chips'}, el('a', {class: 'chip kaspi', href: market(i.title), target: '_blank', rel: 'noopener noreferrer'}, tr('Можете найти в Kaspi')),
         !gift && btn(tr('В мой список'), add(i), 'ghost small', 'plus')))),
       ...[state.answer && el('p', {class: 'answer'}, state.answer), (state.ideas.length || state.answer) && el('p', {class: 'sub'}, tr('Идеи придумал ИИ: цены и наличие проверьте в магазине.'))].filter(Boolean));
     go_.lastChild.textContent = state.ideas.length ? tr('Ещё идеи') : gift ? tr('Подсказать подарок') : tr('Подсказать желания');

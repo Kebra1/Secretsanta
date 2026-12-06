@@ -219,7 +219,6 @@ button.talk{background:linear-gradient(#17737f,#0f545d);color:#fff;border:1.5px 
 .card.dont-item{display:flex;align-items:center;gap:12px;border-left:5px solid var(--red)}.dont-item .ic{width:30px;height:30px;flex:none}.dont-item b{min-width:0;overflow-wrap:anywhere}.card.dont-item button{width:auto;flex:none;margin:0}
 
 /* номера желаний и кнопка Kaspi — красные */
-.kaspi-note{align-self:center;font-size:13px;color:var(--muted)}
 .wants li::before,.letter .wants li::before{background:linear-gradient(#d4202f,#a3121f);color:#fff;box-shadow:0 2px 6px #a3121f55}
 .num{display:inline-grid;place-items:center;min-width:24px;height:24px;padding:0 6px;margin-right:8px;border-radius:12px;background:linear-gradient(#d4202f,#a3121f);color:#fff;font:800 13px var(--body);vertical-align:2px;box-shadow:0 2px 6px #a3121f55}
 .card a.chip.kaspi,.letter .chips a.chip.kaspi{display:inline-flex;align-items:center;gap:6px;background:linear-gradient(#f5523f,#e0301e);color:#fff;border:0;box-shadow:0 3px 10px #e0301e55;padding:8px 14px}
